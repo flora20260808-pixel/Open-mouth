@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Womic Steel · 沉浸式外贸语音通话陪练</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Minimal Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">WS</div>
+        <div>
+          <h1>Womic Steel 电话实战</h1>
+          <span class="brand-sub" id="modeBadge">真人神经网络语音 · 演示模式</span>
+        </div>
+      </div>
+
+      <!-- Mobile Compact Scene Pill (hidden on desktop) -->
+      <div class="mobile-top-actions">
+        <button class="mobile-scene-pill" id="mobileSceneBtn" type="button">
+          <span id="mobileSceneLabel">🇦🇪 Ahmed · 询盘</span>
+          <span>▾</span>
+        </button>
+        <button class="btn btn-icon" id="mobileHistoryBtn" title="通话记录">📝</button>
+        <button class="btn btn-icon" id="mobileSettingsBtn" title="设置">⚙️</button>
+      </div>
+
+      <div class="session-controls">
+        <select id="buyerSelect" title="海外客户">
+          <option value="Ahmed — Middle East EPC Procurement Manager (Dubai, direct & price-sensitive, cares about API 5L & SGS)" data-voice="en-GB-RyanNeural" data-role="Gulf EPC · 迪拜" data-initials="AH">🇦🇪 Ahmed · 中东 EPC</option>
+          <option value="Lukas — European Steel Distributor (Hamburg, polite & detail-oriented, cares about EN 10219 & MTC 3.1)" data-voice="en-US-AndrewMultilingualNeural" data-role="EuroSteel GmbH · 汉堡" data-initials="LK">🇩🇪 Lukas · 欧洲贸易商</option>
+          <option value="Emma — UK Offshore Engineering Buyer (London, sharp & professional, cares about marine plates & DNV)" data-voice="en-GB-SoniaNeural" data-role="NorthSea Marine · 伦敦" data-initials="EM">🇬🇧 Emma · 海工采购总监</option>
+          <option value="Carlos — South American Oil & Gas Buyer (Santiago, warm but cautious, cares about seamless pipes & packing)" data-voice="en-US-BrianNeural" data-role="Andes Energy · 圣地亚哥" data-initials="CA">🇨🇱 Carlos · 南美油气买家</option>
+        </select>
+
+        <select id="stageSelect" title="通话场景">
+          <option value="Trade Show Follow-up / Cold Call">1. 展会回访 / 破冰</option>
+          <option value="Inquiry & Spec Clarification" selected>2. 询盘与规格澄清</option>
+          <option value="Quotation & Price Negotiation">3. 报价与砍价攻防</option>
+          <option value="Payment Terms & Lead Time Negotiation">4. 付款方式与交期拉锯</option>
+          <option value="Quality, MTC 3.1 & Third-Party Inspection (SGS/BV)">5. 质量与 SGS 验货</option>
+          <option value="Order Closing & Proforma Invoice Confirmation">6. 逼单锁价与发 PI</option>
+          <option value="After-sales & Claim Handling (rust/damaged bevels)">7. 售后与客诉处理</option>
+        </select>
+
+        <select id="productSelect" title="Womic Steel 产品线">
+          <option value="Seamless Steel Pipes (API 5L / ASTM A106) & Structural Steel Plates (ASTM A36)" selected>钢管 + 钢板组合</option>
+          <option value="Seamless & ERW Steel Pipes (API 5L Gr.B, SCH 40/80)">无缝 / ERW 钢管</option>
+          <option value="LSAW & SSAW Large Diameter Pipes (3PE Coated)">LSAW / 螺旋大口径管</option>
+          <option value="Heavy Structural, Pressure Vessel (A516 Gr.70) & Shipbuilding Plates (AH36)">结构 / 容器 / 船用钢板</option>
+          <option value="Stainless Steel Pipes, Pipe Fittings & Flanges EPC Package">不锈钢管 + 管件法兰</option>
+        </select>
+
+        <button class="btn btn-ghost" id="toggleCoachBtn" title="显示/隐藏耳麦提词器">🎧 提词器</button>
+        <button class="btn btn-icon" id="settingsBtn" title="AI 大模型与音色设置">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Main Studio -->
+    <main class="studio" id="studioLayout">
+      <!-- Center: Immersive Phone Call Stage -->
+      <section class="phone-stage">
+        <div class="call-top-bar">
+          <div class="live-indicator" id="liveIndicator">
+            <span class="dot"></span>
+            <span id="callTimer">00:00</span>
+          </div>
+
+          <div class="call-quick-tools">
+            <label class="pill-toggle" title="对方说完自动开麦，你说完停顿自动回复">
+              <input type="checkbox" id="handsFreeToggle" checked />
+              <span>🔄 免按键自动对聊</span>
+            </label>
+            <label class="pill-toggle" title="模糊英文字幕，纯练听力">
+              <input type="checkbox" id="blindModeToggle" />
+              <span>👂 盲听模式</span>
+            </label>
+            <select id="speechRateSelect" class="pill-select" title="客户语速">
+              <option value="-15%">0.85x 偏慢</option>
+              <option value="-5%" selected>0.95x 清晰</option>
+              <option value="+5%">1.05x 自然</option>
+              <option value="+15%">1.15x 偏快</option>
+            </select>
+            <button class="pill-btn" id="historyBtn" title="查看文字通话记录">📝 记录</button>
+          </div>
+        </div>
+
+        <!-- Center Avatar & Live Audio Visualizer -->
+        <div class="caller-center">
+          <div class="avatar-stage" id="avatarStage">
+            <div class="aura ring-3"></div>
+            <div class="aura ring-2"></div>
+            <div class="aura ring-1"></div>
+            <div class="caller-avatar-lg" id="callerAvatar">AH</div>
+          </div>
+
+          <h2 class="caller-title" id="callerName">Ahmed</h2>
+          <p class="caller-subtitle" id="callerSubtitle">Gulf EPC · 迪拜 · 询盘与规格澄清</p>
+
+          <div class="call-state-badge" id="callStateBadge">点击下方绿色按钮，接通海外客户电话</div>
+
+          <!-- Live Mic Volume Meter -->
+          <div class="mic-meter" id="micMeter" hidden>
+            <div class="mic-meter-fill" id="micMeterFill"></div>
+          </div>
+        </div>
+
+        <!-- Cinema-style Live Subtitle Box -->
+        <div class="subtitle-stage" id="subtitleStage">
+          <div class="subtitle-card" id="subtitleCard">
+            <div class="subtitle-speaker" id="subtitleSpeaker">准备就绪</div>
+            <div class="subtitle-en" id="subtitleEn">
+              接通后，海外买家会直接用<strong>真人神经网络英语</strong>向你发起询盘或砍价。<br />
+              对方说完会自动开麦听你说，说完停顿 1.8 秒自动发送，全程像打真实跨国电话！
+            </div>
+            <div class="subtitle-zh" id="subtitleZh" hidden></div>
+            <div class="subtitle-actions" id="subtitleActions" hidden>
+              <button class="sub-action-btn" id="replayLastBtn">🔊 重听一遍</button>
+              <button class="sub-action-btn" id="toggleZhBtn">译 显示中文</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone Call Bottom Controls -->
+        <div class="phone-dock">
+          <button class="dock-round-btn" id="muteBtn" disabled title="静音 / 暂停自动收音">
+            <span>🔇</span>
+            <small>静音</small>
+          </button>
+
+          <button class="dock-round-btn mobile-only-btn" id="mobileCoachBtn" title="打开耳麦提词器">
+            <span>🎧</span>
+            <small>提词</small>
+          </button>
+
+          <button class="dock-main-btn idle" id="mainCallBtn">
+            <span class="main-btn-icon" id="mainBtnIcon">📞</span>
+            <span class="main-btn-text" id="mainBtnText">拨通客户电话</span>
+          </button>
+
+          <button class="dock-round-btn danger" id="hangupBtn" disabled title="挂断并生成复盘评分">
+            <span>🔴</span>
+            <small>挂断</small>
+          </button>
+
+          <button class="dock-round-btn" id="keyboardToggleBtn" title="临时文字输入">
+            <span>⌨️</span>
+            <small>打字</small>
+          </button>
+        </div>
+
+        <!-- Optional Collapsible Text Fallback Bar -->
+        <div class="text-bar" id="textBar" hidden>
+          <input type="text" id="textInput" placeholder="不方便说话时，可以在这里打字回复（按 Enter 发送）..." />
+          <button class="btn btn-primary" id="sendTextBtn">发送</button>
+        </div>
+      </section>
+
+      <!-- Right: Collapsible "Whisper Coach" (耳麦提词器) -->
+      <aside class="whisper-panel" id="whisperPanel">
+        <div class="mobile-drawer-bar">
+          <span>🎧 耳麦提词器</span>
+          <button class="btn-close" id="closeCoachDrawerBtn" type="button">✕</button>
+        </div>
+        <div class="sidebar-tabs">
+          <button class="tab-btn active" data-tab="coach">🎧 耳麦提词器</button>
+          <button class="tab-btn" data-tab="specs">📋 钢铁词卡</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-coach">
+          <div class="hint-mode-bar">
+            <span>提词模式：</span>
+            <select id="hintModeSelect">
+              <option value="auto" selected>自动提示</option>
+              <option value="click">卡壳再点看</option>
+              <option value="off">盲打关闭</option>
+            </select>
+          </div>
+
+          <div class="coach-card">
+            <div class="card-header">
+              <h4>🎯 本轮怎么回？</h4>
+              <button class="btn-mini" id="revealHintBtn" hidden>👀 查看提词</button>
+            </div>
+            <div id="hintContent" class="card-body muted">
+              电话接通后，你的“耳麦教练”会悄悄告诉你怎么应对客户刚说的话，点击短语可直接听真人发音。
+            </div>
+          </div>
+
+          <div class="coach-card">
+            <div class="card-header">
+              <h4>✨ 刚才那句点评</h4>
+            </div>
+            <div id="feedbackContent" class="card-body muted">
+              你开口回复后，教练会在这里点评表达，并给出更地道的商务口语替换。
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-specs">
+          <div class="spec-group">
+            <h4>钢管常用参数 (Steel Pipes)</h4>
+            <div class="chip-grid">
+              <button class="spec-chip" data-speak="Seamless steel pipe, API 5L Grade B">SMLS · API 5L Gr.B</button>
+              <button class="spec-chip" data-speak="ASTM A106 Grade B, Schedule 40">ASTM A106 Gr.B SCH 40</button>
+              <button class="spec-chip" data-speak="ERW, LSAW, and SSAW welded pipes">ERW / LSAW / SSAW</button>
+              <button class="spec-chip" data-speak="Beveled ends with plastic end caps">BE 坡口 + 管帽</button>
+              <button class="spec-chip" data-speak="Three layer polyethylene 3PE anti-corrosion coating">3PE 防腐涂层</button>
+              <button class="spec-chip" data-speak="Double random length, 11.8 meters for 40 foot container">DRL 11.8m 装40尺柜</button>
+            </div>
+          </div>
+          <div class="spec-group">
+            <h4>钢板常用牌号 (Steel Plates)</h4>
+            <div class="chip-grid">
+              <button class="spec-chip" data-speak="ASTM A36 and EN S355JR structural steel plates">A36 / S355JR 结构板</button>
+              <button class="spec-chip" data-speak="ASTM A516 Grade 70 pressure vessel plate">A516 Gr.70 容器板</button>
+              <button class="spec-chip" data-speak="ABS and DNV certified AH36 shipbuilding plate">AH36 船用板</button>
+            </div>
+          </div>
+          <div class="spec-group">
+            <h4>验货与贸易术语 (QA & Trade)</h4>
+            <div class="chip-grid">
+              <button class="spec-chip" data-speak="EN 10204 3.1 Mill Test Certificate">EN 10204 3.1 MTC</button>
+              <button class="spec-chip" data-speak="SGS or BV third-party witness inspection">SGS / BV 第三方验货</button>
+              <button class="spec-chip" data-speak="Hydrostatic test and ultrasonic testing">水压 & UT 探伤</button>
+              <button class="spec-chip" data-speak="Irrevocable L/C at sight">即期不可撤销 L/C</button>
+              <button class="spec-chip" data-speak="30 percent T/T deposit, 70 percent against B/L copy">30% T/T + 70% 见提单</button>
+              <button class="spec-chip" data-speak="Quote valid for 5 days due to billet price volatility">报价有效期 5 天</button>
+            </div>
+          </div>
+          <p class="spec-tip">💡 点击任意词卡，用真人神经网络语音朗读标准发音。</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Mobile Scene & Call Options Drawer -->
+  <div class="modal-backdrop" id="mobileSceneModal" hidden>
+    <div class="modal modal-sheet">
+      <div class="modal-header">
+        <h3>📞 通话场景与偏好设置</h3>
+        <button class="btn-close" id="closeMobileSceneBtn">✕</button>
+      </div>
+      <div class="modal-body" id="mobileSceneBody">
+        <div class="form-group">
+          <label>海外客户画像</label>
+          <select id="mBuyerSelect"></select>
+        </div>
+        <div class="form-group">
+          <label>外贸通话阶段</label>
+          <select id="mStageSelect"></select>
+        </div>
+        <div class="form-group">
+          <label>Womic Steel 产品线</label>
+          <select id="mProductSelect"></select>
+        </div>
+        <div class="form-group">
+          <label>客户语速</label>
+          <select id="mRateSelect"></select>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;padding-top:4px;">
+          <label class="pill-toggle"><input type="checkbox" id="mHandsFreeToggle" checked /><span>🔄 免按键自动对聊</span></label>
+          <label class="pill-toggle"><input type="checkbox" id="mBlindModeToggle" /><span>👂 盲听模式</span></label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="applyMobileSceneBtn" style="width:100%;padding:11px;">完成设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transcript Drawer Modal -->
+  <div class="modal-backdrop" id="historyModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>📝 本次通话文字记录</h3>
+        <button class="btn-close" id="closeHistoryBtn">✕</button>
+      </div>
+      <div class="modal-body" id="historyBody">
+        <p class="muted">暂无通话记录</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⚙️ AI 大模型与真人音色设置</h3>
+        <button class="btn-close" id="closeSettingsBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>AI 模型提供方</label>
+          <select id="providerSelect">
+            <option value="demo">免 Key 演示模式（体验真人语音 + 通话流程）</option>
+            <option value="gemini">Google Gemini API（强烈推荐：原生直接听懂你的录音，零转写延迟）</option>
+            <option value="deepseek">DeepSeek API（国内直连）</option>
+            <option value="openai">OpenAI / 兼容接口（支持 Whisper 语音转写 + 对话）</option>
+          </select>
+        </div>
+
+        <div id="apiFields" hidden>
+          <div class="form-group">
+            <label>API Key（仅保存在本地浏览器）</label>
+            <input type="password" id="apiKeyInput" placeholder="粘贴你的 API Key..." />
+          </div>
+          <div class="form-group" id="baseUrlGroup">
+            <label>Base URL</label>
+            <input type="text" id="baseUrlInput" placeholder="https://api.deepseek.com/v1" />
+          </div>
+          <div class="form-group">
+            <label>模型名称</label>
+            <input type="text" id="modelInput" placeholder="gemini-2.5-flash" />
+          </div>
+
+          <div id="sttFields" hidden style="margin-top:8px;padding-top:10px;border-top:1px dashed rgba(148,163,184,0.22);display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12px;color:#38bdf8;font-weight:600;">🎙️ 语音转文字搭档（DeepSeek 麦克风直说必选，推荐免费硅基流动 SenseVoice）</div>
+            <div class="form-group">
+              <label>STT API Key（如硅基流动 SiliconFlow Key，免费额度够用很久）</label>
+              <input type="password" id="sttApiKeyInput" placeholder="sk-...（不填则只能点底部 ⌨️ 打字）" />
+            </div>
+            <div class="form-group">
+              <label>STT Base URL</label>
+              <input type="text" id="sttBaseUrlInput" placeholder="https://api.siliconflow.cn/v1" />
+            </div>
+            <div class="form-group">
+              <label>STT 模型名称</label>
+              <input type="text" id="sttModelInput" placeholder="FunAudioLLM/SenseVoiceSmall" />
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="form-group">
+          <label>海外客户真人音色（微软 Azure Neural 神经网络人声）</label>
+          <select id="voiceSelect">
+            <option value="auto">自动匹配当前客户人设（推荐）</option>
+            <option value="en-US-AndrewMultilingualNeural">Andrew（美式暖男高管 · 极度自然）</option>
+            <option value="en-GB-RyanNeural">Ryan（英式沉稳商务男声）</option>
+            <option value="en-US-BrianNeural">Brian（美式干练采购男声）</option>
+            <option value="en-GB-SoniaNeural">Sonia（英式知性采购总监女声）</option>
+            <option value="en-US-EmmaMultilingualNeural">Emma（美式清晰自然女声）</option>
+            <option value="en-AU-WilliamNeural">William（澳式商务男声）</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="testVoiceBtn">🔊 试听真人音色</button>
+        <button class="btn btn-primary" id="saveSettingsBtn">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session Review Modal -->
+  <div class="modal-backdrop" id="reviewModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>📊 通话复盘与口语评分</h3>
+        <button class="btn-close" id="closeReviewBtn">✕</button>
+      </div>
+      <div class="modal-body" id="reviewBody">
+        <p class="muted">正在生成复盘报告...</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="doneReviewBtn">再来一通电话</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
