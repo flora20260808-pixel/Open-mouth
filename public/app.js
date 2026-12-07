@@ -628,7 +628,11 @@
     messages.push({ role: 'assistant', content: latestBuyerText });
     transcriptHistory.push({ role: 'buyer', text: latestBuyerText, zh: latestBuyerZh });
 
-    updateSubtitle({ speaker: `${callerName.textContent} (买家)`, en: latestBuyerText, zh: latestBuyerZh || '中文翻译加载中…', isBuyer: true });
+    const t = payload.timings;
+    const timingLabel = t
+      ? ` · ⚡ 识别${(t.sttMs / 1000).toFixed(1)}s / 思考${(t.llmMs / 1000).toFixed(1)}s / 语音${(t.ttsMs / 1000).toFixed(1)}s`
+      : '';
+    updateSubtitle({ speaker: `${callerName.textContent} (买家)${timingLabel}`, en: latestBuyerText, zh: latestBuyerZh || '中文翻译加载中…', isBuyer: true });
     hintsRevealedForTurn = false;
 
     if (payload.prefilledCoach) {
