@@ -17,6 +17,7 @@
   const handsFreeToggle = $('handsFreeToggle');
   const blindModeToggle = $('blindModeToggle');
   const speechRateSelect = $('speechRateSelect');
+  const desktopCustomSceneBtn = $('desktopCustomSceneBtn');
   const historyBtn = $('historyBtn');
 
   const liveIndicator = $('liveIndicator');
@@ -65,6 +66,15 @@
   const mRateSelect = $('mRateSelect');
   const mHandsFreeToggle = $('mHandsFreeToggle');
   const mBlindModeToggle = $('mBlindModeToggle');
+  const mCustomScenarioInput = $('mCustomScenarioInput');
+
+  // Custom Dialogue Modal
+  const openCustomDialogueBtn = $('openCustomDialogueBtn');
+  const customDialogueModal = $('customDialogueModal');
+  const closeCustomDialogueBtn = $('closeCustomDialogueBtn');
+  const cancelCustomDialogueBtn = $('cancelCustomDialogueBtn');
+  const customDialogueTopicInput = $('customDialogueTopicInput');
+  const generateCustomDialogueBtn = $('generateCustomDialogueBtn');
 
   // Coach Panel
   const hintModeSelect = $('hintModeSelect');
@@ -112,8 +122,11 @@
   // State
   const STORAGE_KEY = 'womic_voice_coach_config_v2';
   const FAV_KEY = 'womic_fav_phrases_v1';
+  const CUSTOM_DIALOGUES_KEY = 'womic_custom_dialogues_v1';
   let llmConfig = loadConfig();
   let favPhrases = loadFavs();
+  let customDialogues = loadCustomDialogues();
+  let customScenarioText = '';
   let messages = [];
   let transcriptHistory = [];
   let isCallActive = false;
@@ -191,6 +204,15 @@
 
   function saveFavs() {
     localStorage.setItem(FAV_KEY, JSON.stringify([...favPhrases]));
+  }
+
+  function loadCustomDialogues() {
+    try { return JSON.parse(localStorage.getItem(CUSTOM_DIALOGUES_KEY) || '[]'); }
+    catch { return []; }
+  }
+
+  function saveCustomDialogues() {
+    localStorage.setItem(CUSTOM_DIALOGUES_KEY, JSON.stringify(customDialogues));
   }
 
   function updateModeBadge() {
@@ -318,10 +340,15 @@
 
     callerAvatar.textContent = initials;
     callerName.textContent = name;
-    callerSubtitle.textContent = `${role} · ${stageText}`;
+    callerSubtitle.textContent = customScenarioText
+      ? `✏️ 自定义：${customScenarioText.slice(0, 28)}${customScenarioText.length > 28 ? '…' : ''}`
+      : `${role} · ${stageText}`;
     if (mobileSceneLabel) {
       const shortBuyer = buyerSelect.options[buyerSelect.selectedIndex].text.split('·')[0].trim();
-      mobileSceneLabel.textContent = `${shortBuyer} · ${stageText}`;
+      mobileSceneLabel.textContent = customScenarioText ? `${shortBuyer} · ✏️自定义` : `${shortBuyer} · ${stageText}`;
+    }
+    if (desktopCustomSceneBtn) {
+      desktopCustomSceneBtn.textContent = customScenarioText ? '✏️ 已设自定义情景' : '✏️ 自定义情景';
     }
   }
 
@@ -778,6 +805,7 @@
             buyer: buyerSelect.value,
             stage: stageSelect.value,
             product: productSelect.value,
+            customScenario: customScenarioText,
           },
           llmConfig,
         }),
@@ -808,6 +836,7 @@
             buyer: buyerSelect.value,
             stage: stageSelect.value,
             product: productSelect.value,
+            customScenario: customScenarioText,
           },
           llmConfig,
         }),
@@ -897,19 +926,34 @@
     const showZh = dialogueZhToggle.checked;
     dialogueList.innerHTML = '';
 
-    DATA.dialogues.forEach((d) => {
+    const allDialogues = [...customDialogues, ...DATA.dialogues];
+    allDialogues.forEach((d) => {
+      const isCustom = Boolean(d.isCustom);
       const card = document.createElement('div');
       card.className = 'dialogue-card';
       card.innerHTML = `
         <div class="dialogue-head">
           <div>
-            <div class="dialogue-title">${escapeHtml(d.title)} <span class="tag-badge">${escapeHtml(d.tag)}</span></div>
+            <div class="dialogue-title">${escapeHtml(d.title)} <span class="tag-badge">${escapeHtml(d.tag || '对话')}</span></div>
             <div class="dialogue-sub">${escapeHtml(d.subtitle)}</div>
           </div>
-          <button class="btn btn-primary play-all-btn" data-id="${d.id}" type="button">▶ 连续播放整段</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${isCustom ? `<button class="btn btn-ghost del-dialogue-btn" type="button" title="删除">🗑️</button>` : ''}
+            <button class="btn btn-primary play-all-btn" data-id="${d.id}" type="button">▶ 连续播放整段</button>
+          </div>
         </div>
         <div class="dialogue-lines"></div>
       `;
+
+      const delBtn = card.querySelector('.del-dialogue-btn');
+      if (delBtn) {
+        delBtn.onclick = () => {
+          stopDialoguePlayback();
+          customDialogues = customDialogues.filter((item) => item.id !== d.id);
+          saveCustomDialogues();
+          renderDialogues();
+        };
+      }
 
       const linesWrap = card.querySelector('.dialogue-lines');
       const playAllBtn = card.querySelector('.play-all-btn');
@@ -1169,17 +1213,20 @@
   hintModeSelect.onchange = () => renderHints(latestHints);
   revealHintBtn.onclick = () => { hintsRevealedForTurn = true; renderHints(latestHints); };
 
-  // Mobile Scene Sheet
+  // Mobile & Desktop Scene Sheet
   function cloneOptions(src, dst) { dst.innerHTML = src.innerHTML; dst.value = src.value; }
-  mobileSceneBtn.onclick = () => {
+  function openSceneModal() {
     cloneOptions(buyerSelect, mBuyerSelect);
     cloneOptions(stageSelect, mStageSelect);
     cloneOptions(productSelect, mProductSelect);
     cloneOptions(speechRateSelect, mRateSelect);
     mHandsFreeToggle.checked = handsFreeToggle.checked;
     mBlindModeToggle.checked = blindModeToggle.checked;
+    if (mCustomScenarioInput) mCustomScenarioInput.value = customScenarioText;
     mobileSceneModal.hidden = false;
-  };
+  }
+  mobileSceneBtn.onclick = openSceneModal;
+  if (desktopCustomSceneBtn) desktopCustomSceneBtn.onclick = openSceneModal;
   closeMobileSceneBtn.onclick = () => (mobileSceneModal.hidden = true);
   applyMobileSceneBtn.onclick = () => {
     buyerSelect.value = mBuyerSelect.value;
@@ -1188,10 +1235,49 @@
     speechRateSelect.value = mRateSelect.value;
     handsFreeToggle.checked = mHandsFreeToggle.checked;
     blindModeToggle.checked = mBlindModeToggle.checked;
+    customScenarioText = (mCustomScenarioInput?.value || '').trim();
     blindModeToggle.onchange();
     updateCallerHeader();
     mobileSceneModal.hidden = true;
   };
+
+  // Custom Dialogue Audio Generator
+  if (openCustomDialogueBtn) {
+    openCustomDialogueBtn.onclick = () => {
+      customDialogueTopicInput.value = '';
+      customDialogueModal.hidden = false;
+      customDialogueTopicInput.focus();
+    };
+  }
+  if (closeCustomDialogueBtn) closeCustomDialogueBtn.onclick = () => (customDialogueModal.hidden = true);
+  if (cancelCustomDialogueBtn) cancelCustomDialogueBtn.onclick = () => (customDialogueModal.hidden = true);
+  if (generateCustomDialogueBtn) {
+    generateCustomDialogueBtn.onclick = async () => {
+      const topic = customDialogueTopicInput.value.trim();
+      if (!topic) return;
+      generateCustomDialogueBtn.disabled = true;
+      generateCustomDialogueBtn.textContent = '⏳ 正在生成…';
+      try {
+        const res = await fetch('/api/generate-dialogue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, llmConfig }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '生成失败');
+        const item = { ...data, id: `custom-${Date.now()}`, isCustom: true };
+        customDialogues.unshift(item);
+        saveCustomDialogues();
+        renderDialogues();
+        customDialogueModal.hidden = true;
+      } catch (err) {
+        alert(`生成失败：${err.message}`);
+      } finally {
+        generateCustomDialogueBtn.disabled = false;
+        generateCustomDialogueBtn.textContent = '✨ 生成对话音频';
+      }
+    };
+  }
 
   // History Modal
   function openHistory() {

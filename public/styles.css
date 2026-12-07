@@ -145,17 +145,19 @@ html, body {
 }
 
 /* Common Controls */
-select, input[type="text"], input[type="password"] {
+select, input[type="text"], input[type="password"], textarea {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px 11px;
   font-size: 13px;
+  font-family: inherit;
   outline: none;
+  resize: vertical;
 }
 
-select:focus, input:focus { border-color: var(--accent); }
+select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .btn {
   border: none;

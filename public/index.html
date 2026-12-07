@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207h" />
+  <link rel="stylesheet" href="/styles.css?v=20261207i" />
 </head>
 <body>
   <div class="app-shell">
@@ -87,6 +87,7 @@
             <option value="+5%">1.05x 自然</option>
             <option value="+15%">1.15x 偏快</option>
           </select>
+          <button class="pill-btn" id="desktopCustomSceneBtn">✏️ 自定义情景</button>
           <button class="pill-btn" id="historyBtn">📝 记录</button>
         </div>
 
@@ -215,10 +216,13 @@
               <h2>🎧 常用外贸对话音频</h2>
               <p>双角色真人神经网络发音，支持连续播放磨耳朵或点击单句跟读</p>
             </div>
-            <label class="pill-toggle">
-              <input type="checkbox" id="dialogueZhToggle" checked />
-              <span>显示中文</span>
-            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" id="openCustomDialogueBtn" type="button">➕ 自定义生成对话</button>
+              <label class="pill-toggle">
+                <input type="checkbox" id="dialogueZhToggle" checked />
+                <span>显示中文</span>
+              </label>
+            </div>
           </div>
           <div class="dialogue-list" id="dialogueList"></div>
         </div>
@@ -304,6 +308,10 @@
           <label>客户语速</label>
           <select id="mRateSelect"></select>
         </div>
+        <div class="form-group">
+          <label>✏️ 自定义本次通话情景（选填，填写后 AI 客户将完全按你的情景来演）</label>
+          <textarea id="mCustomScenarioInput" rows="3" placeholder="例如：巴西客户询价 300 吨 12 寸 API 5L X65 无缝管 CIF Santos，拿印度厂低价压我 50 美金，还要求 60 天远期信用证..."></textarea>
+        </div>
         <div class="sheet-toggles">
           <label class="pill-toggle"><input type="checkbox" id="mHandsFreeToggle" checked /><span>🔄 免按键自动对聊</span></label>
           <label class="pill-toggle"><input type="checkbox" id="mBlindModeToggle" /><span>👂 盲听模式</span></label>
@@ -311,6 +319,27 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" id="applyMobileSceneBtn" style="width:100%;padding:12px;">完成设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Dialogue Generator Modal -->
+  <div class="modal-backdrop" id="customDialogueModal" hidden>
+    <div class="modal modal-sheet">
+      <div class="modal-header">
+        <h3>➕ 自定义生成专属对话音频</h3>
+        <button class="btn-close" id="closeCustomDialogueBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>输入你想练习的对话场景（中英文皆可）</label>
+          <textarea id="customDialogueTopicInput" rows="3" placeholder="例如：向欧洲客户解释海运船期延误了一周，如何安抚并保住下批订单..."></textarea>
+        </div>
+        <p class="muted" style="font-size:12px;">AI 会自动生成 6 句地道双角色中英对话，并保存到你的「常用对话」列表，随时点听或连续播放！</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="cancelCustomDialogueBtn">取消</button>
+        <button class="btn btn-primary" id="generateCustomDialogueBtn">✨ 生成对话音频</button>
       </div>
     </div>
   </div>
@@ -423,7 +452,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261207h"></script>
-  <script src="/app.js?v=20261207h"></script>
+  <script src="/womic-data.js?v=20261207i"></script>
+  <script src="/app.js?v=20261207i"></script>
 </body>
 </html>
