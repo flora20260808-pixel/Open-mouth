@@ -1,23 +1,26 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  const DATA = window.WOMIC_DATA || { dialogues: [], phrases: [], vocab: [] };
 
-  // Top & Layout Elements
+  // Navigation & Layout
+  const modeBadge = $('modeBadge');
+  const toggleCoachBtn = $('toggleCoachBtn');
+  const settingsBtn = $('settingsBtn');
+  const studioLayout = $('studioLayout');
+  const whisperPanel = $('whisperPanel');
+  const closeCoachDrawerBtn = $('closeCoachDrawerBtn');
+
+  // Call Elements
   const buyerSelect = $('buyerSelect');
   const stageSelect = $('stageSelect');
   const productSelect = $('productSelect');
-  const toggleCoachBtn = $('toggleCoachBtn');
-  const settingsBtn = $('settingsBtn');
-  const modeBadge = $('modeBadge');
-  const studioLayout = $('studioLayout');
-
-  // Call Stage Elements
-  const liveIndicator = $('liveIndicator');
-  const callTimerEl = $('callTimer');
   const handsFreeToggle = $('handsFreeToggle');
   const blindModeToggle = $('blindModeToggle');
   const speechRateSelect = $('speechRateSelect');
   const historyBtn = $('historyBtn');
 
+  const liveIndicator = $('liveIndicator');
+  const callTimerEl = $('callTimer');
   const avatarStage = $('avatarStage');
   const callerAvatar = $('callerAvatar');
   const callerName = $('callerName');
@@ -34,6 +37,7 @@
   const toggleZhBtn = $('toggleZhBtn');
 
   const muteBtn = $('muteBtn');
+  const mobileCoachBtn = $('mobileCoachBtn');
   const mainCallBtn = $('mainCallBtn');
   const mainBtnIcon = $('mainBtnIcon');
   const mainBtnText = $('mainBtnText');
@@ -43,7 +47,22 @@
   const textInput = $('textInput');
   const sendTextBtn = $('sendTextBtn');
 
-  // Coach Panel Elements
+  // Mobile Top & Scene Sheet
+  const mobileSceneBtn = $('mobileSceneBtn');
+  const mobileSceneLabel = $('mobileSceneLabel');
+  const mobileHistoryBtn = $('mobileHistoryBtn');
+  const mobileSettingsBtn = $('mobileSettingsBtn');
+  const mobileSceneModal = $('mobileSceneModal');
+  const closeMobileSceneBtn = $('closeMobileSceneBtn');
+  const applyMobileSceneBtn = $('applyMobileSceneBtn');
+  const mBuyerSelect = $('mBuyerSelect');
+  const mStageSelect = $('mStageSelect');
+  const mProductSelect = $('mProductSelect');
+  const mRateSelect = $('mRateSelect');
+  const mHandsFreeToggle = $('mHandsFreeToggle');
+  const mBlindModeToggle = $('mBlindModeToggle');
+
+  // Coach Panel
   const hintModeSelect = $('hintModeSelect');
   const revealHintBtn = $('revealHintBtn');
   const hintContent = $('hintContent');
@@ -75,21 +94,35 @@
   const doneReviewBtn = $('doneReviewBtn');
   const reviewBody = $('reviewBody');
 
+  // Learning Modules
+  const dialogueList = $('dialogueList');
+  const dialogueZhToggle = $('dialogueZhToggle');
+  const phraseSearch = $('phraseSearch');
+  const phraseFilters = $('phraseFilters');
+  const phraseList = $('phraseList');
+  const vocabSearch = $('vocabSearch');
+  const vocabFilters = $('vocabFilters');
+  const vocabList = $('vocabList');
+
   // State
   const STORAGE_KEY = 'womic_voice_coach_config_v2';
+  const FAV_KEY = 'womic_fav_phrases_v1';
   let llmConfig = loadConfig();
+  let favPhrases = loadFavs();
   let messages = [];
   let transcriptHistory = [];
   let isCallActive = false;
   let isMuted = false;
-  let callState = 'idle'; // idle | ringing | buyer-speaking | user-listening | thinking
+  let callState = 'idle';
   let latestBuyerText = '';
   let latestBuyerZh = '';
   let latestHints = null;
   let hintsRevealedForTurn = false;
 
-  // Audio / Recording State
+  // Audio & TTS Cache (0ms replay!)
+  const ttsCache = new Map();
   let currentAudio = null;
+  let activeDialoguePlaybackId = null;
   let audioCtx = null;
   let micStream = null;
   let mediaRecorder = null;
@@ -101,6 +134,10 @@
   let recordStartTs = 0;
   let timerInterval = null;
   let callSeconds = 0;
+
+  // Filters state
+  let currentPhraseCat = 'all';
+  let currentVocabCat = 'all';
 
   const PROVIDER_DEFAULTS = {
     demo: { baseUrl: '', model: '' },
@@ -124,14 +161,9 @@
       };
     } catch {
       return {
-        provider: 'demo',
-        apiKey: '',
-        baseUrl: '',
-        model: '',
-        sttApiKey: '',
-        sttBaseUrl: 'https://api.siliconflow.cn/v1',
-        sttModel: 'FunAudioLLM/SenseVoiceSmall',
-        voice: 'auto',
+        provider: 'demo', apiKey: '', baseUrl: '', model: '',
+        sttApiKey: '', sttBaseUrl: 'https://api.siliconflow.cn/v1',
+        sttModel: 'FunAudioLLM/SenseVoiceSmall', voice: 'auto',
       };
     }
   }
@@ -139,6 +171,15 @@
   function saveConfig() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(llmConfig));
     updateModeBadge();
+  }
+
+  function loadFavs() {
+    try { return new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]')); }
+    catch { return new Set(); }
+  }
+
+  function saveFavs() {
+    localStorage.setItem(FAV_KEY, JSON.stringify([...favPhrases]));
   }
 
   function updateModeBadge() {
@@ -150,12 +191,113 @@
     }
   }
 
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
   function getActiveVoice() {
     if (llmConfig.voice && llmConfig.voice !== 'auto') return llmConfig.voice;
     const opt = buyerSelect.options[buyerSelect.selectedIndex];
     return opt?.dataset?.voice || 'en-US-AndrewMultilingualNeural';
   }
 
+  // ==================== VIEW SWITCHING (4 TABS) ====================
+  function switchView(viewName) {
+    document.querySelectorAll('.app-view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
+    document.querySelectorAll('.nav-pill, .bottom-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
+    if (toggleCoachBtn) toggleCoachBtn.style.visibility = viewName === 'call' ? 'visible' : 'hidden';
+    if (viewName !== 'dialogues') stopDialoguePlayback();
+  }
+
+  document.querySelectorAll('.nav-pill, .bottom-tab').forEach((btn) => {
+    btn.onclick = () => switchView(btn.dataset.view);
+  });
+
+  // ==================== AUDIO PLAYBACK & CACHE ====================
+  function stopBuyerAudio() {
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio.src = '';
+      currentAudio = null;
+    }
+  }
+
+  function playBase64Audio(base64, { isCallTurn = false, onEnded = null } = {}) {
+    stopBuyerAudio();
+    const audio = new Audio(`data:audio/mpeg;base64,${base64}`);
+    currentAudio = audio;
+    if (isCallTurn) setVisualState('buyer-speaking', '🔊 对方正在讲话…（可点下方随时插话）');
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+      if (onEnded) onEnded();
+    };
+    audio.onerror = () => {
+      if (currentAudio === audio) currentAudio = null;
+      if (onEnded) onEnded();
+    };
+    return audio.play().catch(() => { if (onEnded) onEnded(); });
+  }
+
+  async function speakNeural(text, { voice = null, rate = null, isCallTurn = false, onEnded = null } = {}) {
+    stopBuyerAudio();
+    if (!text) { if (onEnded) onEnded(); return; }
+
+    const useVoice = voice || getActiveVoice();
+    const useRate = rate || speechRateSelect.value || '-5%';
+    const cacheKey = `${useVoice}|${useRate}|${text}`;
+
+    try {
+      let url = ttsCache.get(cacheKey);
+      if (!url) {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, voice: useVoice, rate: useRate }),
+        });
+        if (!res.ok) throw new Error('TTS failed');
+        const blob = await res.blob();
+        url = URL.createObjectURL(blob);
+        ttsCache.set(cacheKey, url);
+      }
+
+      const audio = new Audio(url);
+      currentAudio = audio;
+      if (isCallTurn) setVisualState('buyer-speaking', '🔊 对方正在讲话…（可点下方随时插话）');
+      audio.onended = () => {
+        if (currentAudio === audio) currentAudio = null;
+        if (onEnded) onEnded();
+      };
+      audio.onerror = () => {
+        if (currentAudio === audio) currentAudio = null;
+        if (onEnded) onEnded();
+      };
+      await audio.play();
+    } catch (err) {
+      console.warn('TTS error:', err);
+      if (onEnded) onEnded();
+    }
+  }
+
+  function playShortRingtone() {
+    return new Promise((resolve) => {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const gain = ctx.createGain();
+        gain.gain.value = 0.045;
+        gain.connect(ctx.destination);
+        const o1 = ctx.createOscillator();
+        const o2 = ctx.createOscillator();
+        o1.frequency.value = 440; o2.frequency.value = 480;
+        o1.connect(gain); o2.connect(gain);
+        o1.start(); o2.start();
+        setTimeout(() => { o1.stop(); o2.stop(); ctx.close(); resolve(); }, 500);
+      } catch { resolve(); }
+    });
+  }
+
+  // ==================== CALL HEADER & STATE ====================
   function updateCallerHeader() {
     const opt = buyerSelect.options[buyerSelect.selectedIndex];
     const name = buyerSelect.value.split('—')[0].trim();
@@ -166,6 +308,10 @@
     callerAvatar.textContent = initials;
     callerName.textContent = name;
     callerSubtitle.textContent = `${role} · ${stageText}`;
+    if (mobileSceneLabel) {
+      const shortBuyer = buyerSelect.options[buyerSelect.selectedIndex].text.split('·')[0].trim();
+      mobileSceneLabel.textContent = `${shortBuyer} · ${stageText}`;
+    }
   }
 
   function setVisualState(state, badgeText) {
@@ -174,7 +320,6 @@
     callStateBadge.textContent = badgeText;
     callStateBadge.className = 'call-state-badge' +
       (state === 'user-listening' ? ' listening' : state === 'buyer-speaking' ? ' speaking' : '');
-
     micMeter.hidden = state !== 'user-listening';
 
     if (!isCallActive) {
@@ -193,7 +338,7 @@
     if (state === 'ringing' || state === 'thinking') {
       mainCallBtn.className = 'dock-main-btn speaking';
       mainBtnIcon.textContent = '⏳';
-      mainBtnText.textContent = state === 'ringing' ? '正在拨号…' : '对方听完思考中…';
+      mainBtnText.textContent = state === 'ringing' ? '正在拨号…' : '对方正在接话…';
       mainCallBtn.disabled = true;
     } else if (state === 'buyer-speaking') {
       mainCallBtn.className = 'dock-main-btn speaking';
@@ -213,118 +358,26 @@
     }
   }
 
-  // ---------- Subtle Phone Ringtone (Web Audio API) ----------
-  function playShortRingtone() {
-    return new Promise((resolve) => {
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const gain = ctx.createGain();
-        gain.gain.value = 0.05;
-        gain.connect(ctx.destination);
-
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        osc1.frequency.value = 440;
-        osc2.frequency.value = 480;
-        osc1.connect(gain);
-        osc2.connect(gain);
-
-        osc1.start();
-        osc2.start();
-        setTimeout(() => {
-          osc1.stop();
-          osc2.stop();
-          ctx.close();
-          resolve();
-        }, 650);
-      } catch {
-        resolve();
-      }
-    });
-  }
-
-  // ---------- Neural Human TTS Playback (/api/tts) ----------
-  function stopBuyerAudio() {
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.src = '';
-      currentAudio = null;
-    }
-  }
-
-  async function speakNeural(text, { isCallTurn = false, onEnded = null } = {}) {
-    stopBuyerAudio();
-    if (!text) {
-      if (onEnded) onEnded();
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          voice: getActiveVoice(),
-          rate: speechRateSelect.value || '-5%',
-        }),
-      });
-      if (!res.ok) throw new Error('TTS request failed');
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-
-      if (isCallTurn) {
-        setVisualState('buyer-speaking', '🔊 对方正在讲话…（可点击下方按钮随时插话）');
-      }
-
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-        if (onEnded) onEnded();
-      };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-        if (onEnded) onEnded();
-      };
-      await audio.play();
-    } catch (err) {
-      console.warn('Neural TTS failed:', err);
-      if (onEnded) onEnded();
-    }
-  }
-
-  // ---------- Real Microphone Recording + Live Volume VAD ----------
+  // ==================== REAL MIC + FAST VAD (1100ms) ====================
   async function ensureMicStream() {
     if (micStream && micStream.active) return micStream;
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     return micStream;
   }
 
   function stopVadLoop() {
-    if (vadRafId) {
-      cancelAnimationFrame(vadRafId);
-      vadRafId = null;
-    }
+    if (vadRafId) { cancelAnimationFrame(vadRafId); vadRafId = null; }
     micMeterFill.style.width = '4%';
     avatarStage.querySelectorAll('.aura').forEach((r) => (r.style.transform = ''));
   }
 
   async function startListeningForUser() {
     if (!isCallActive || isMuted) {
-      setVisualState('idle', isMuted ? '🔇 已静音 · 取消静音后继续说话' : '轮到你了，点击下方按钮开口说话');
+      setVisualState('idle', isMuted ? '🔇 已静音 · 取消静音后继续' : '轮到你了，点击下方按钮开口');
       return;
     }
-
     stopBuyerAudio();
 
     try {
@@ -334,20 +387,16 @@
       silenceStartTs = 0;
       recordStartTs = Date.now();
 
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
-      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      const mimeType = preferred.find((t) => MediaRecorder.isTypeSupported(t)) || '';
       mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
+      mediaRecorder.start(200);
 
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
-      };
-
-      mediaRecorder.start(250);
       setVisualState('user-listening', handsFreeToggle.checked
-        ? '🎙️ 轮到你了，请直接开口说…（说完停顿自动发送）'
-        : '🎙️ 正在录音… 说完请点下方红色按钮发送');
+        ? '🎙️ 请直接开口说…（停顿 1.1 秒自动发送）'
+        : '🎙️ 正在录音… 说完请点下方按钮发送');
 
-      // Real-time volume visualizer + silence auto-send (VAD)
       if (!audioCtx || audioCtx.state === 'closed') {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       }
@@ -360,12 +409,11 @@
 
       const dataArray = new Uint8Array(analyser.fftSize);
       const SPEECH_THRESHOLD = 0.025;
-      const SILENCE_MS = 1800;
+      const SILENCE_MS = 1100; // Faster handoff!
 
       const tick = () => {
         if (callState !== 'user-listening' || !mediaRecorder || mediaRecorder.state !== 'recording') {
-          stopVadLoop();
-          return;
+          stopVadLoop(); return;
         }
         analyser.getByteTimeDomainData(dataArray);
         let sumSq = 0;
@@ -374,11 +422,9 @@
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / dataArray.length);
-        const pct = Math.min(100, Math.max(4, Math.round(rms * 450)));
-        micMeterFill.style.width = `${pct}%`;
+        micMeterFill.style.width = `${Math.min(100, Math.max(4, Math.round(rms * 450)))}%`;
 
-        // React avatar rings to your real voice volume!
-        const scale = 1 + Math.min(0.24, rms * 1.4);
+        const scale = 1 + Math.min(0.22, rms * 1.3);
         avatarStage.querySelectorAll('.aura').forEach((r, idx) => {
           r.style.transform = `scale(${(scale + idx * 0.02).toFixed(3)})`;
         });
@@ -387,20 +433,18 @@
         if (rms > SPEECH_THRESHOLD) {
           hasDetectedSpeech = true;
           silenceStartTs = 0;
-        } else if (handsFreeToggle.checked && hasDetectedSpeech && now - recordStartTs > 900) {
+        } else if (handsFreeToggle.checked && hasDetectedSpeech && now - recordStartTs > 750) {
           if (!silenceStartTs) silenceStartTs = now;
           if (now - silenceStartTs > SILENCE_MS) {
             finishUserRecording(true);
             return;
           }
         }
-
         vadRafId = requestAnimationFrame(tick);
       };
       vadRafId = requestAnimationFrame(tick);
-    } catch (err) {
-      console.error('Microphone error:', err);
-      setVisualState('idle', '⚠️ 无法访问麦克风，请检查系统/浏览器权限（或点 ⌨️ 打字）');
+    } catch {
+      setVisualState('idle', '⚠️ 无法访问麦克风，请检查浏览器权限（或点 ⌨️ 打字）');
       textBar.hidden = false;
     }
   }
@@ -408,32 +452,21 @@
   function finishUserRecording(shouldSend) {
     stopVadLoop();
     if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+    const rec = mediaRecorder;
+    const mime = rec.mimeType || 'audio/webm';
 
-    const recorderRef = mediaRecorder;
-    const mime = recorderRef.mimeType || 'audio/webm';
-
-    recorderRef.onstop = async () => {
+    rec.onstop = async () => {
       if (!shouldSend || !isCallActive) return;
       const blob = new Blob(recordedChunks, { type: mime });
-      if (blob.size < 1200) {
-        // Too short / empty
-        if (isCallActive && handsFreeToggle.checked && !isMuted) {
-          startListeningForUser();
-        } else {
-          setVisualState('idle', '声音太短，请再试一次');
-        }
+      if (blob.size < 1000) {
+        if (isCallActive && handsFreeToggle.checked && !isMuted) startListeningForUser();
+        else setVisualState('idle', '声音太短，请再试一次');
         return;
       }
-
       const base64 = await blobToBase64(blob);
       await sendAudioTurn(base64, mime.split(';')[0]);
     };
-
-    try {
-      recorderRef.stop();
-    } catch {
-      // ignore
-    }
+    try { rec.stop(); } catch {}
   }
 
   function blobToBase64(blob) {
@@ -448,7 +481,7 @@
     });
   }
 
-  // ---------- Call Timer ----------
+  // ==================== CALL FLOW (SINGLE-TRIP INLINE AUDIO) ====================
   function startCallTimer() {
     clearInterval(timerInterval);
     callSeconds = 0;
@@ -456,9 +489,7 @@
     callTimerEl.textContent = '00:00';
     timerInterval = setInterval(() => {
       callSeconds++;
-      const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
-      const s = String(callSeconds % 60).padStart(2, '0');
-      callTimerEl.textContent = `${m}:${s}`;
+      callTimerEl.textContent = `${String(Math.floor(callSeconds / 60)).padStart(2, '0')}:${String(callSeconds % 60).padStart(2, '0')}`;
     }, 1000);
   }
 
@@ -467,24 +498,14 @@
     liveIndicator.classList.remove('active');
   }
 
-  // ---------- Subtitles, History & Coach UI ----------
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
   function updateSubtitle({ speaker, en, zh, isBuyer }) {
     subtitleSpeaker.textContent = speaker;
     subtitleEn.textContent = en;
     subtitleEn.classList.toggle('blurred', Boolean(isBuyer && blindModeToggle.checked));
-
     if (isBuyer && zh) {
       subtitleZh.textContent = zh;
       subtitleZh.hidden = true;
-      toggleZhBtn.textContent = '译 显示中文';
+      toggleZhBtn.textContent = '译 中文';
       subtitleActions.hidden = false;
     } else {
       subtitleZh.hidden = true;
@@ -492,56 +513,26 @@
     }
   }
 
-  function renderHistoryModal() {
-    if (!transcriptHistory.length) {
-      historyBody.innerHTML = '<p class="muted">暂无通话记录</p>';
-      return;
-    }
-    historyBody.innerHTML = transcriptHistory
-      .map((item) => `
-        <div class="history-item ${item.role}">
-          <strong>${item.role === 'buyer' ? escapeHtml(callerName.textContent) : '我 (Womic Sales)'}：</strong>
-          <div>${escapeHtml(item.text)}</div>
-          ${item.zh ? `<div class="muted" style="font-size:12px;margin-top:4px;">${escapeHtml(item.zh)}</div>` : ''}
-        </div>
-      `)
-      .join('');
-  }
-
   function renderHints(hints) {
     latestHints = hints;
     const mode = hintModeSelect.value;
-
-    if (!hints) {
-      hintContent.innerHTML = '<span class="muted">暂无提词</span>';
-      revealHintBtn.hidden = true;
-      return;
-    }
-    if (mode === 'off') {
-      hintContent.innerHTML = '<span class="muted">盲打模式已关闭提词。需要时可切换上方模式。</span>';
-      revealHintBtn.hidden = true;
-      return;
-    }
+    if (!hints) { hintContent.innerHTML = '<span class="muted">暂无提词</span>'; revealHintBtn.hidden = true; return; }
+    if (mode === 'off') { hintContent.innerHTML = '<span class="muted">盲打模式已关闭提词。</span>'; revealHintBtn.hidden = true; return; }
     if (mode === 'click' && !hintsRevealedForTurn) {
-      hintContent.innerHTML = '<span class="muted">提词已备好，卡壳时点击右上角「查看提词」。</span>';
+      hintContent.innerHTML = '<span class="muted">提词已备好，卡壳时点右上角「查看提词」。</span>';
       revealHintBtn.hidden = false;
       return;
     }
-
     revealHintBtn.hidden = true;
     hintContent.innerHTML = '';
-
     if (hints.strategy) {
       const s = document.createElement('div');
       s.innerHTML = `<strong>🧭 应对思路：</strong>${escapeHtml(hints.strategy)}`;
       hintContent.appendChild(s);
     }
-
     if (Array.isArray(hints.phrases) && hints.phrases.length) {
       const list = document.createElement('div');
-      list.style.display = 'flex';
-      list.style.flexDirection = 'column';
-      list.style.gap = '6px';
+      list.style.display = 'flex'; list.style.flexDirection = 'column'; list.style.gap = '6px';
       hints.phrases.forEach((p) => {
         const item = document.createElement('div');
         item.className = 'phrase-item';
@@ -551,17 +542,10 @@
       });
       hintContent.appendChild(list);
     }
-
     if (hints.sample_reply) {
       const box = document.createElement('div');
       box.className = 'sample-box';
-      box.innerHTML = `
-        <div class="sample-header">
-          <span>💬 参考口语示范</span>
-          <button class="btn-mini" type="button">🔊 听示范</button>
-        </div>
-        <div>${escapeHtml(hints.sample_reply)}</div>
-      `;
+      box.innerHTML = `<div class="sample-header"><span>💬 参考示范</span><button class="btn-mini" type="button">🔊 听示范</button></div><div>${escapeHtml(hints.sample_reply)}</div>`;
       box.querySelector('button').onclick = () => speakNeural(hints.sample_reply);
       hintContent.appendChild(box);
     }
@@ -570,32 +554,16 @@
   function renderFeedback(feedback) {
     if (!feedback || (!feedback.praise && !feedback.better_expression && !feedback.pro_tip)) return;
     feedbackContent.innerHTML = '';
-    if (feedback.praise) {
-      const b = document.createElement('div');
-      b.className = 'feedback-block';
-      b.innerHTML = `<strong>✅ 亮点</strong>${escapeHtml(feedback.praise)}`;
-      feedbackContent.appendChild(b);
-    }
-    if (feedback.better_expression) {
-      const b = document.createElement('div');
-      b.className = 'feedback-block';
-      b.innerHTML = `<strong>✨ 更地道口语</strong>${escapeHtml(feedback.better_expression)}`;
-      feedbackContent.appendChild(b);
-    }
-    if (feedback.pro_tip) {
-      const b = document.createElement('div');
-      b.className = 'feedback-block';
-      b.innerHTML = `<strong>📌 钢铁 / 外贸加分点</strong>${escapeHtml(feedback.pro_tip)}`;
-      feedbackContent.appendChild(b);
-    }
+    if (feedback.praise) feedbackContent.innerHTML += `<div class="feedback-block"><strong>✅ 亮点</strong>${escapeHtml(feedback.praise)}</div>`;
+    if (feedback.better_expression) feedbackContent.innerHTML += `<div class="feedback-block"><strong>✨ 更地道口语</strong>${escapeHtml(feedback.better_expression)}</div>`;
+    if (feedback.pro_tip) feedbackContent.innerHTML += `<div class="feedback-block"><strong>📌 钢铁 / 外贸加分点</strong>${escapeHtml(feedback.pro_tip)}</div>`;
   }
 
-  // ---------- Core Call Flow ----------
-  async function handleBuyerResponse(data) {
+  async function handleBuyerPayload(payload) {
+    const data = payload.data;
     if (data.user_transcript) {
-      // Save recognized user speech into history
-      const lastEntry = transcriptHistory[transcriptHistory.length - 1];
-      if (!lastEntry || lastEntry.role !== 'user') {
+      const last = transcriptHistory[transcriptHistory.length - 1];
+      if (!last || last.role !== 'user') {
         transcriptHistory.push({ role: 'user', text: data.user_transcript });
         messages.push({ role: 'user', content: data.user_transcript });
       }
@@ -606,38 +574,35 @@
     messages.push({ role: 'assistant', content: data.buyer_reply });
     transcriptHistory.push({ role: 'buyer', text: data.buyer_reply, zh: latestBuyerZh });
 
-    updateSubtitle({
-      speaker: `${callerName.textContent} (海外买家)`,
-      en: latestBuyerText,
-      zh: latestBuyerZh,
-      isBuyer: true,
-    });
-
+    updateSubtitle({ speaker: `${callerName.textContent} (买家)`, en: latestBuyerText, zh: latestBuyerZh, isBuyer: true });
     hintsRevealedForTurn = false;
     renderFeedback(data.feedback);
     renderHints(data.hints);
 
-    await speakNeural(latestBuyerText, {
-      isCallTurn: true,
-      onEnded: () => {
-        if (!isCallActive) return;
-        if (handsFreeToggle.checked && !isMuted) {
-          startListeningForUser();
-        } else {
-          setVisualState('idle', '轮到你了，点击下方绿色按钮开口回复');
-        }
-      },
-    });
+    const afterBuyerDone = () => {
+      if (!isCallActive) return;
+      if (handsFreeToggle.checked && !isMuted) startListeningForUser();
+      else setVisualState('idle', '轮到你了，点击下方按钮开口回复');
+    };
+
+    if (payload.audioBase64) {
+      await playBase64Audio(payload.audioBase64, { isCallTurn: true, onEnded: afterBuyerDone });
+    } else {
+      await speakNeural(latestBuyerText, { isCallTurn: true, onEnded: afterBuyerDone });
+    }
   }
 
   async function requestTextTurn() {
-    setVisualState('thinking', '对方正在回应…');
+    setVisualState('thinking', '对方正在接话…');
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages,
+          includeAudio: true,
+          ttsVoice: getActiveVoice(),
+          ttsRate: speechRateSelect.value || '-5%',
           settings: {
             buyer: buyerSelect.value,
             stage: stageSelect.value,
@@ -649,7 +614,7 @@
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '请求失败');
-      await handleBuyerResponse(payload.data);
+      await handleBuyerPayload(payload);
     } catch (err) {
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '连接异常，请检查 ⚙️ 设置');
@@ -657,9 +622,8 @@
   }
 
   async function sendAudioTurn(audioBase64, mimeType) {
-    setVisualState('thinking', '正在识别你的语音并等待对方回应…');
-    updateSubtitle({ speaker: '我 (语音已发送)', en: '🎙️ 正在识别你的口语内容…', isBuyer: false });
-
+    setVisualState('thinking', '对方正在听并回复…');
+    updateSubtitle({ speaker: '我 (语音已发送)', en: '🎙️ 语音已发送，等待对方接话…', isBuyer: false });
     try {
       const res = await fetch('/api/chat-audio', {
         method: 'POST',
@@ -668,6 +632,9 @@
           audioBase64,
           mimeType,
           messages,
+          includeAudio: true,
+          ttsVoice: getActiveVoice(),
+          ttsRate: speechRateSelect.value || '-5%',
           settings: {
             buyer: buyerSelect.value,
             stage: stageSelect.value,
@@ -679,23 +646,18 @@
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '语音发送失败');
-      await handleBuyerResponse(payload.data);
+      await handleBuyerPayload(payload);
     } catch (err) {
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
-      setVisualState('idle', '请重试，或点 ⌨️ 临时打字回复');
+      setVisualState('idle', '请重试，或点 ⌨️ 临时打字');
     }
   }
 
   async function startPhoneCall() {
+    stopDialoguePlayback();
     stopBuyerAudio();
     finishUserRecording(false);
-
-    // Pre-request mic permission right on user click so hands-free auto-open works smoothly!
-    try {
-      await ensureMicStream();
-    } catch {
-      // Allow call to proceed even if user only wants to listen/type
-    }
+    try { await ensureMicStream(); } catch {}
 
     isCallActive = true;
     isMuted = false;
@@ -703,7 +665,7 @@
     messages = [{ role: 'user', content: '__START__' }];
     transcriptHistory = [];
     updateCallerHeader();
-    feedbackContent.innerHTML = '<span class="muted">你开口回复后，教练会在这里点评表达，并给出更地道的商务口语替换。</span>';
+    feedbackContent.innerHTML = '<span class="muted">开口回复后，这里会即时点评你的表达并给出更地道的商务口语替换。</span>';
 
     setVisualState('ringing', '📞 正在拨通海外客户电话…');
     await playShortRingtone();
@@ -716,11 +678,11 @@
     finishUserRecording(false);
     stopCallTimer();
     isCallActive = false;
-    setVisualState('idle', '通话已结束 · 随时可再拨通一通新电话');
+    setVisualState('idle', '通话已结束 · 随时可再拨通');
 
     if (transcriptHistory.length >= 2) {
       reviewModal.hidden = false;
-      reviewBody.innerHTML = '<p class="muted">正在生成本次通话复盘与口语评分…</p>';
+      reviewBody.innerHTML = '<p class="muted">正在生成通话复盘与评分…</p>';
       try {
         const res = await fetch('/api/review', {
           method: 'POST',
@@ -730,7 +692,6 @@
         const payload = await res.json();
         if (!res.ok) throw new Error(payload.error || '复盘失败');
         const r = payload.data;
-
         reviewBody.innerHTML = `
           <div class="score-grid">
             <div class="score-box"><div class="score-val">${r.scores?.fluency || 4}/5</div><div class="score-label">口语自然度</div></div>
@@ -740,10 +701,7 @@
           <div class="feedback-block"><strong>📋 通话总结</strong>${escapeHtml(r.summary)}</div>
           <div class="feedback-block"><strong>✅ 本次高光</strong><ul>${(r.strengths || []).map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></div>
           <div class="feedback-block"><strong>🎯 下次重点提升</strong><ul>${(r.improvements || []).map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></div>
-          <div>
-            <h4 style="margin-bottom:8px;font-size:13.5px;">🗣️ 本次口语急救包（点击听真人示范）</h4>
-            <div id="reviewPhrases" style="display:flex;flex-direction:column;gap:7px;"></div>
-          </div>
+          <div><h4 style="margin-bottom:8px;font-size:13.5px;">🗣️ 本次口语急救包（点击听发音）</h4><div id="reviewPhrases" style="display:flex;flex-direction:column;gap:7px;"></div></div>
         `;
         const list = reviewBody.querySelector('#reviewPhrases');
         (r.phrasebook || []).forEach((p) => {
@@ -759,19 +717,234 @@
     }
   }
 
-  // ---------- Event Listeners ----------
-  mainCallBtn.onclick = () => {
-    if (!isCallActive) {
-      startPhoneCall();
-    } else if (callState === 'buyer-speaking') {
-      // Barge-in / Interrupt buyer!
-      stopBuyerAudio();
-      startListeningForUser();
-    } else if (callState === 'user-listening') {
-      finishUserRecording(true);
-    } else if (callState === 'idle') {
-      startListeningForUser();
+  // ==================== LEARNING MODULE 1: DIALOGUE AUDIO ====================
+  function stopDialoguePlayback() {
+    activeDialoguePlaybackId = null;
+    stopBuyerAudio();
+    document.querySelectorAll('.d-line.playing').forEach((el) => el.classList.remove('playing'));
+    document.querySelectorAll('.play-all-btn').forEach((b) => (b.textContent = '▶ 连续播放整段'));
+  }
+
+  function renderDialogues() {
+    const showZh = dialogueZhToggle.checked;
+    dialogueList.innerHTML = '';
+
+    DATA.dialogues.forEach((d) => {
+      const card = document.createElement('div');
+      card.className = 'dialogue-card';
+      card.innerHTML = `
+        <div class="dialogue-head">
+          <div>
+            <div class="dialogue-title">${escapeHtml(d.title)} <span class="tag-badge">${escapeHtml(d.tag)}</span></div>
+            <div class="dialogue-sub">${escapeHtml(d.subtitle)}</div>
+          </div>
+          <button class="btn btn-primary play-all-btn" data-id="${d.id}" type="button">▶ 连续播放整段</button>
+        </div>
+        <div class="dialogue-lines"></div>
+      `;
+
+      const linesWrap = card.querySelector('.dialogue-lines');
+      const playAllBtn = card.querySelector('.play-all-btn');
+
+      d.lines.forEach((line, idx) => {
+        const lineEl = document.createElement('div');
+        lineEl.className = `d-line ${line.role}`;
+        lineEl.dataset.did = d.id;
+        lineEl.dataset.idx = idx;
+        lineEl.innerHTML = `
+          <div class="d-line-top">
+            <span class="d-speaker">${escapeHtml(line.speaker)}</span>
+            <span style="font-size:12px;color:#94a3b8;">🔊 点听</span>
+          </div>
+          <div class="d-en">${escapeHtml(line.en)}</div>
+          <div class="d-zh" ${showZh ? '' : 'hidden'}>${escapeHtml(line.zh)}</div>
+        `;
+        lineEl.onclick = () => {
+          stopDialoguePlayback();
+          lineEl.classList.add('playing');
+          const voice = line.role === 'buyer' ? d.buyerVoice : d.salesVoice;
+          speakNeural(line.en, {
+            voice,
+            onEnded: () => lineEl.classList.remove('playing'),
+          });
+        };
+        linesWrap.appendChild(lineEl);
+      });
+
+      playAllBtn.onclick = () => {
+        if (activeDialoguePlaybackId === d.id) {
+          stopDialoguePlayback();
+          return;
+        }
+        stopDialoguePlayback();
+        activeDialoguePlaybackId = d.id;
+        playAllBtn.textContent = '⏹ 停止播放';
+
+        const playNext = (idx) => {
+          if (activeDialoguePlaybackId !== d.id || idx >= d.lines.length) {
+            stopDialoguePlayback();
+            return;
+          }
+          document.querySelectorAll('.d-line.playing').forEach((el) => el.classList.remove('playing'));
+          const lineEl = linesWrap.querySelector(`[data-idx="${idx}"]`);
+          if (lineEl) {
+            lineEl.classList.add('playing');
+            lineEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          const line = d.lines[idx];
+          const voice = line.role === 'buyer' ? d.buyerVoice : d.salesVoice;
+          speakNeural(line.en, {
+            voice,
+            onEnded: () => {
+              if (activeDialoguePlaybackId === d.id) {
+                setTimeout(() => playNext(idx + 1), 350);
+              }
+            },
+          });
+        };
+        playNext(0);
+      };
+
+      dialogueList.appendChild(card);
+    });
+  }
+
+  dialogueZhToggle.onchange = () => {
+    document.querySelectorAll('.d-zh').forEach((el) => (el.hidden = !dialogueZhToggle.checked));
+  };
+
+  // ==================== LEARNING MODULE 2: COMMON PHRASES ====================
+  function renderPhraseFilters() {
+    const cats = [
+      { id: 'all', label: '全部' },
+      { id: 'fav', label: `⭐ 已收藏 (${favPhrases.size})` },
+      { id: 'icebreak', label: '破冰开场' },
+      { id: 'inquiry', label: '询盘澄清' },
+      { id: 'price', label: '报价砍价' },
+      { id: 'payment', label: '付款交期' },
+      { id: 'quality', label: '品质验货' },
+      { id: 'closing', label: '逼单签PI' },
+      { id: 'claim', label: '售后客诉' },
+    ];
+    phraseFilters.innerHTML = '';
+    cats.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.className = `filter-chip ${currentPhraseCat === c.id ? 'active' : ''}`;
+      btn.textContent = c.label;
+      btn.onclick = () => { currentPhraseCat = c.id; renderPhraseFilters(); renderPhrases(); };
+      phraseFilters.appendChild(btn);
+    });
+  }
+
+  function renderPhrases() {
+    const q = (phraseSearch.value || '').trim().toLowerCase();
+    const filtered = DATA.phrases.filter((p) => {
+      if (currentPhraseCat === 'fav' && !favPhrases.has(p.en)) return false;
+      if (currentPhraseCat !== 'all' && currentPhraseCat !== 'fav' && p.cat !== currentPhraseCat) return false;
+      if (q && !p.en.toLowerCase().includes(q) && !p.zh.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    phraseList.innerHTML = '';
+    if (!filtered.length) {
+      phraseList.innerHTML = '<p class="muted" style="text-align:center;padding:24px;">暂无匹配的句型</p>';
+      return;
     }
+
+    filtered.forEach((p) => {
+      const isFav = favPhrases.has(p.en);
+      const card = document.createElement('div');
+      card.className = 'learn-card';
+      card.innerHTML = `
+        <div class="learn-card-main">
+          <div style="margin-bottom:4px;"><span class="tag-badge">${escapeHtml(p.catLabel)}</span></div>
+          <div class="learn-card-en">${escapeHtml(p.en)}</div>
+          <div class="learn-card-zh">${escapeHtml(p.zh)}</div>
+        </div>
+        <div class="learn-card-actions">
+          <button class="fav-btn ${isFav ? 'active' : ''}" title="收藏">${isFav ? '★' : '☆'}</button>
+          <button class="icon-circle" title="真人发音">🔊</button>
+        </div>
+      `;
+      card.onclick = (e) => {
+        if (e.target.closest('.fav-btn')) return;
+        speakNeural(p.en, { voice: 'en-US-AndrewMultilingualNeural' });
+      };
+      card.querySelector('.fav-btn').onclick = (e) => {
+        e.stopPropagation();
+        if (favPhrases.has(p.en)) favPhrases.delete(p.en);
+        else favPhrases.add(p.en);
+        saveFavs();
+        renderPhraseFilters();
+        renderPhrases();
+      };
+      phraseList.appendChild(card);
+    });
+  }
+
+  phraseSearch.oninput = renderPhrases;
+
+  // ==================== LEARNING MODULE 3: STEEL VOCABULARY ====================
+  function renderVocabFilters() {
+    const cats = [
+      { id: 'all', label: '全部词汇' },
+      { id: 'pipes', label: '钢管类' },
+      { id: 'plates', label: '钢板类' },
+      { id: 'fittings', label: '管件法兰' },
+      { id: 'qa', label: '标准检测' },
+      { id: 'trade', label: '贸易物流' },
+    ];
+    vocabFilters.innerHTML = '';
+    cats.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.className = `filter-chip ${currentVocabCat === c.id ? 'active' : ''}`;
+      btn.textContent = c.label;
+      btn.onclick = () => { currentVocabCat = c.id; renderVocabFilters(); renderVocab(); };
+      vocabFilters.appendChild(btn);
+    });
+  }
+
+  function renderVocab() {
+    const q = (vocabSearch.value || '').trim().toLowerCase();
+    const filtered = DATA.vocab.filter((v) => {
+      if (currentVocabCat !== 'all' && v.cat !== currentVocabCat) return false;
+      if (q && !v.term.toLowerCase().includes(q) && !v.zh.toLowerCase().includes(q) && !v.note.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    vocabList.innerHTML = '';
+    if (!filtered.length) {
+      vocabList.innerHTML = '<p class="muted" style="text-align:center;padding:24px;">暂无匹配的词汇</p>';
+      return;
+    }
+
+    filtered.forEach((v) => {
+      const card = document.createElement('div');
+      card.className = 'learn-card';
+      card.innerHTML = `
+        <div class="learn-card-main">
+          <div style="margin-bottom:4px;"><span class="tag-badge">${escapeHtml(v.catLabel)}</span></div>
+          <div class="learn-card-en">${escapeHtml(v.term)}</div>
+          <div class="learn-card-zh">${escapeHtml(v.zh)}</div>
+          <div class="learn-card-note">${escapeHtml(v.note)}</div>
+        </div>
+        <div class="learn-card-actions">
+          <button class="icon-circle" title="听标准读音">🔊</button>
+        </div>
+      `;
+      card.onclick = () => speakNeural(v.term, { voice: 'en-US-AndrewMultilingualNeural' });
+      vocabList.appendChild(card);
+    });
+  }
+
+  vocabSearch.oninput = renderVocab;
+
+  // ==================== EVENT BINDINGS ====================
+  mainCallBtn.onclick = () => {
+    if (!isCallActive) startPhoneCall();
+    else if (callState === 'buyer-speaking') { stopBuyerAudio(); startListeningForUser(); }
+    else if (callState === 'user-listening') finishUserRecording(true);
+    else if (callState === 'idle') startListeningForUser();
   };
 
   muteBtn.onclick = () => {
@@ -779,18 +952,14 @@
     muteBtn.classList.toggle('active', isMuted);
     if (isMuted && callState === 'user-listening') {
       finishUserRecording(false);
-      setVisualState('idle', '🔇 已静音 · 取消静音后继续开口');
+      setVisualState('idle', '🔇 已静音 · 取消静音后继续');
     } else if (!isMuted && callState === 'idle' && isCallActive) {
       startListeningForUser();
     }
   };
 
   hangupBtn.onclick = hangupAndReview;
-
-  keyboardToggleBtn.onclick = () => {
-    textBar.hidden = !textBar.hidden;
-    if (!textBar.hidden) textInput.focus();
-  };
+  keyboardToggleBtn.onclick = () => { textBar.hidden = !textBar.hidden; if (!textBar.hidden) textInput.focus(); };
 
   async function sendManualText() {
     const txt = textInput.value.trim();
@@ -803,147 +972,67 @@
     updateSubtitle({ speaker: '我 (Womic Sales)', en: txt, isBuyer: false });
     await requestTextTurn();
   }
-
   sendTextBtn.onclick = sendManualText;
-  textInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      sendManualText();
-    }
-  });
+  textInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendManualText(); } });
 
-  // Spacebar shortcut during live call
-  document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') {
-      if (!settingsModal.hidden || !reviewModal.hidden || !historyModal.hidden) return;
-      e.preventDefault();
-      mainCallBtn.click();
-    }
-  });
-
-  replayLastBtn.onclick = () => {
-    if (latestBuyerText) speakNeural(latestBuyerText);
-  };
-
+  replayLastBtn.onclick = () => { if (latestBuyerText) speakNeural(latestBuyerText); };
   toggleZhBtn.onclick = () => {
     subtitleZh.hidden = !subtitleZh.hidden;
-    toggleZhBtn.textContent = subtitleZh.hidden ? '译 显示中文' : '隐藏中文';
+    toggleZhBtn.textContent = subtitleZh.hidden ? '译 中文' : '隐藏';
   };
-
-  blindModeToggle.onchange = () => {
-    subtitleEn.classList.toggle('blurred', blindModeToggle.checked && Boolean(latestBuyerText));
-  };
-
+  blindModeToggle.onchange = () => subtitleEn.classList.toggle('blurred', blindModeToggle.checked && Boolean(latestBuyerText));
   buyerSelect.onchange = updateCallerHeader;
   stageSelect.onchange = updateCallerHeader;
 
-  const whisperPanel = $('whisperPanel');
-  const closeCoachDrawerBtn = $('closeCoachDrawerBtn');
-  const mobileCoachBtn = $('mobileCoachBtn');
-  const mobileSceneBtn = $('mobileSceneBtn');
-  const mobileSceneLabel = $('mobileSceneLabel');
-  const mobileHistoryBtn = $('mobileHistoryBtn');
-  const mobileSettingsBtn = $('mobileSettingsBtn');
-  const mobileSceneModal = $('mobileSceneModal');
-  const closeMobileSceneBtn = $('closeMobileSceneBtn');
-  const applyMobileSceneBtn = $('applyMobileSceneBtn');
-  const mBuyerSelect = $('mBuyerSelect');
-  const mStageSelect = $('mStageSelect');
-  const mProductSelect = $('mProductSelect');
-  const mRateSelect = $('mRateSelect');
-  const mHandsFreeToggle = $('mHandsFreeToggle');
-  const mBlindModeToggle = $('mBlindModeToggle');
-
-  function syncMobileSceneLabel() {
-    if (!mobileSceneLabel) return;
-    const bText = buyerSelect.options[buyerSelect.selectedIndex].text.split('·')[0].trim();
-    const sText = stageSelect.options[stageSelect.selectedIndex].text.replace(/^\d+\.\s*/, '');
-    mobileSceneLabel.textContent = `${bText} · ${sText}`;
-  }
-
-  function cloneOptions(src, dst) {
-    if (!src || !dst) return;
-    dst.innerHTML = src.innerHTML;
-    dst.value = src.value;
-  }
-
-  if (mobileSceneBtn) {
-    mobileSceneBtn.onclick = () => {
-      cloneOptions(buyerSelect, mBuyerSelect);
-      cloneOptions(stageSelect, mStageSelect);
-      cloneOptions(productSelect, mProductSelect);
-      cloneOptions(speechRateSelect, mRateSelect);
-      mHandsFreeToggle.checked = handsFreeToggle.checked;
-      mBlindModeToggle.checked = blindModeToggle.checked;
-      mobileSceneModal.hidden = false;
-    };
-  }
-
-  if (closeMobileSceneBtn) {
-    closeMobileSceneBtn.onclick = () => (mobileSceneModal.hidden = true);
-  }
-
-  if (applyMobileSceneBtn) {
-    applyMobileSceneBtn.onclick = () => {
-      buyerSelect.value = mBuyerSelect.value;
-      stageSelect.value = mStageSelect.value;
-      productSelect.value = mProductSelect.value;
-      speechRateSelect.value = mRateSelect.value;
-      handsFreeToggle.checked = mHandsFreeToggle.checked;
-      blindModeToggle.checked = mBlindModeToggle.checked;
-      blindModeToggle.onchange();
-      updateCallerHeader();
-      syncMobileSceneLabel();
-      mobileSceneModal.hidden = true;
-    };
-  }
-
-  if (mobileHistoryBtn) mobileHistoryBtn.onclick = () => historyBtn.click();
-  if (mobileSettingsBtn) mobileSettingsBtn.onclick = () => settingsBtn.click();
-  if (mobileCoachBtn) {
-    mobileCoachBtn.onclick = () => whisperPanel.classList.toggle('mobile-open');
-  }
-
+  // Coach Drawer
   toggleCoachBtn.onclick = () => {
-    if (window.innerWidth <= 960) {
-      whisperPanel.classList.toggle('mobile-open');
-    } else {
-      studioLayout.classList.toggle('coach-hidden');
-    }
+    if (window.innerWidth <= 960) whisperPanel.classList.toggle('mobile-open');
+    else studioLayout.classList.toggle('coach-hidden');
   };
-
-  if (closeCoachDrawerBtn) {
-    closeCoachDrawerBtn.onclick = () => whisperPanel.classList.remove('mobile-open');
-  }
-
-  buyerSelect.addEventListener('change', syncMobileSceneLabel);
-  stageSelect.addEventListener('change', syncMobileSceneLabel);
-  syncMobileSceneLabel();
-
-  historyBtn.onclick = () => {
-    renderHistoryModal();
-    historyModal.hidden = false;
-  };
-  closeHistoryBtn.onclick = () => (historyModal.hidden = true);
-
+  mobileCoachBtn.onclick = () => whisperPanel.classList.toggle('mobile-open');
+  closeCoachDrawerBtn.onclick = () => whisperPanel.classList.remove('mobile-open');
   hintModeSelect.onchange = () => renderHints(latestHints);
-  revealHintBtn.onclick = () => {
-    hintsRevealedForTurn = true;
-    renderHints(latestHints);
+  revealHintBtn.onclick = () => { hintsRevealedForTurn = true; renderHints(latestHints); };
+
+  // Mobile Scene Sheet
+  function cloneOptions(src, dst) { dst.innerHTML = src.innerHTML; dst.value = src.value; }
+  mobileSceneBtn.onclick = () => {
+    cloneOptions(buyerSelect, mBuyerSelect);
+    cloneOptions(stageSelect, mStageSelect);
+    cloneOptions(productSelect, mProductSelect);
+    cloneOptions(speechRateSelect, mRateSelect);
+    mHandsFreeToggle.checked = handsFreeToggle.checked;
+    mBlindModeToggle.checked = blindModeToggle.checked;
+    mobileSceneModal.hidden = false;
+  };
+  closeMobileSceneBtn.onclick = () => (mobileSceneModal.hidden = true);
+  applyMobileSceneBtn.onclick = () => {
+    buyerSelect.value = mBuyerSelect.value;
+    stageSelect.value = mStageSelect.value;
+    productSelect.value = mProductSelect.value;
+    speechRateSelect.value = mRateSelect.value;
+    handsFreeToggle.checked = mHandsFreeToggle.checked;
+    blindModeToggle.checked = mBlindModeToggle.checked;
+    blindModeToggle.onchange();
+    updateCallerHeader();
+    mobileSceneModal.hidden = true;
   };
 
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.onclick = () => {
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      $(`tab-${btn.dataset.tab}`).classList.add('active');
-    };
-  });
-
-  document.querySelectorAll('.spec-chip').forEach((chip) => {
-    chip.onclick = () => speakNeural(chip.dataset.speak);
-  });
+  // History Modal
+  function openHistory() {
+    historyBody.innerHTML = transcriptHistory.length
+      ? transcriptHistory.map((item) => `
+          <div class="history-item ${item.role}">
+            <strong>${item.role === 'buyer' ? escapeHtml(callerName.textContent) : '我'}：</strong>
+            <div>${escapeHtml(item.text)}</div>
+            ${item.zh ? `<div class="muted" style="font-size:12px;margin-top:3px;">${escapeHtml(item.zh)}</div>` : ''}
+          </div>`).join('')
+      : '<p class="muted">暂无通话记录</p>';
+    historyModal.hidden = false;
+  }
+  historyBtn.onclick = openHistory;
+  mobileHistoryBtn.onclick = openHistory;
+  closeHistoryBtn.onclick = () => (historyModal.hidden = true);
 
   // Settings Modal
   function syncProviderUI() {
@@ -952,8 +1041,7 @@
     baseUrlGroup.hidden = p === 'gemini' || p === 'demo';
     sttFields.hidden = p !== 'deepseek';
   }
-
-  settingsBtn.onclick = () => {
+  function openSettings() {
     providerSelect.value = llmConfig.provider;
     apiKeyInput.value = llmConfig.apiKey;
     baseUrlInput.value = llmConfig.baseUrl;
@@ -964,24 +1052,22 @@
     voiceSelect.value = llmConfig.voice || 'auto';
     syncProviderUI();
     settingsModal.hidden = false;
-  };
-
+  }
+  settingsBtn.onclick = openSettings;
+  mobileSettingsBtn.onclick = openSettings;
   providerSelect.onchange = () => {
     const p = providerSelect.value;
     syncProviderUI();
     baseUrlInput.value = PROVIDER_DEFAULTS[p]?.baseUrl || '';
     modelInput.value = PROVIDER_DEFAULTS[p]?.model || '';
   };
-
   closeSettingsBtn.onclick = () => (settingsModal.hidden = true);
-
   testVoiceBtn.onclick = () => {
     const prev = llmConfig.voice;
     llmConfig.voice = voiceSelect.value;
-    speakNeural("Hey there! We're bidding on an oil and gas project in Dubai, and we need 200 tons of API 5L Grade B seamless pipes.");
+    speakNeural("Hey there! We're looking for 200 tons of API 5L Grade B seamless steel pipes, CIF Jebel Ali.");
     llmConfig.voice = prev;
   };
-
   saveSettingsBtn.onclick = () => {
     llmConfig = {
       provider: providerSelect.value,
@@ -998,14 +1084,17 @@
   };
 
   closeReviewBtn.onclick = () => (reviewModal.hidden = true);
-  doneReviewBtn.onclick = () => {
-    reviewModal.hidden = true;
-    startPhoneCall();
-  };
+  doneReviewBtn.onclick = () => { reviewModal.hidden = true; startPhoneCall(); };
 
   // Init
   updateModeBadge();
   updateCallerHeader();
+  renderDialogues();
+  renderPhraseFilters();
+  renderPhrases();
+  renderVocabFilters();
+  renderVocab();
+
   fetch('/api/health')
     .then((r) => r.json())
     .then((info) => {
