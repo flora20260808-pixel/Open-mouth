@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleChatRequest, handleReviewRequest, synthesizeEdgeTTS } from './lib/coach.mjs';
+import { handleChatRequest, handleCoachHints, handleFastReply, handleReviewRequest, synthesizeEdgeTTS } from './lib/coach.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,6 +77,18 @@ async function requestHandler(req, res) {
         'Cache-Control': 'no-store',
       });
       return res.end(mp3Buffer);
+    }
+
+    if (req.method === 'POST' && reqUrl.pathname === '/api/fast-reply') {
+      const body = await readBody(req);
+      const out = await handleFastReply(body);
+      return sendJson(res, 200, out);
+    }
+
+    if (req.method === 'POST' && reqUrl.pathname === '/api/coach-hints') {
+      const body = await readBody(req);
+      const out = await handleCoachHints(body);
+      return sendJson(res, 200, out);
     }
 
     if (req.method === 'POST' && (reqUrl.pathname === '/api/chat' || reqUrl.pathname === '/api/chat-audio')) {

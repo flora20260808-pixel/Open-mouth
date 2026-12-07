@@ -589,25 +589,55 @@
     if (feedback.pro_tip) feedbackContent.innerHTML += `<div class="feedback-block"><strong>📌 钢铁 / 外贸加分点</strong>${escapeHtml(feedback.pro_tip)}</div>`;
   }
 
-  async function handleBuyerPayload(payload) {
-    const data = payload.data;
-    if (data.user_transcript) {
+  async function fetchCoachHintsAsync(buyerReply, lastUserText) {
+    try {
+      const res = await fetch('/api/coach-hints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buyerReply, lastUserText, llmConfig }),
+      });
+      if (!res.ok) return;
+      const coach = await res.json();
+      if (buyerReply !== latestBuyerText) return; // Ignore stale turn
+      if (coach.buyer_reply_zh) {
+        latestBuyerZh = coach.buyer_reply_zh;
+        subtitleZh.textContent = latestBuyerZh;
+        subtitleActions.hidden = false;
+        const last = transcriptHistory[transcriptHistory.length - 1];
+        if (last && last.role === 'buyer') last.zh = latestBuyerZh;
+      }
+      renderFeedback(coach.feedback);
+      renderHints(coach.hints);
+    } catch {
+      // Non-blocking background hints
+    }
+  }
+
+  async function handleFastPayload(payload, lastUserText) {
+    if (payload.user_transcript) {
       const last = transcriptHistory[transcriptHistory.length - 1];
       if (!last || last.role !== 'user') {
-        transcriptHistory.push({ role: 'user', text: data.user_transcript });
-        messages.push({ role: 'user', content: data.user_transcript });
+        transcriptHistory.push({ role: 'user', text: payload.user_transcript });
+        messages.push({ role: 'user', content: payload.user_transcript });
       }
+      lastUserText = payload.user_transcript;
     }
 
-    latestBuyerText = data.buyer_reply;
-    latestBuyerZh = data.buyer_reply_zh || '';
-    messages.push({ role: 'assistant', content: data.buyer_reply });
-    transcriptHistory.push({ role: 'buyer', text: data.buyer_reply, zh: latestBuyerZh });
+    latestBuyerText = payload.buyer_reply;
+    latestBuyerZh = payload.prefilledCoach?.buyer_reply_zh || '';
+    messages.push({ role: 'assistant', content: latestBuyerText });
+    transcriptHistory.push({ role: 'buyer', text: latestBuyerText, zh: latestBuyerZh });
 
-    updateSubtitle({ speaker: `${callerName.textContent} (买家)`, en: latestBuyerText, zh: latestBuyerZh, isBuyer: true });
+    updateSubtitle({ speaker: `${callerName.textContent} (买家)`, en: latestBuyerText, zh: latestBuyerZh || '中文翻译加载中…', isBuyer: true });
     hintsRevealedForTurn = false;
-    renderFeedback(data.feedback);
-    renderHints(data.hints);
+
+    if (payload.prefilledCoach) {
+      renderFeedback(payload.prefilledCoach.feedback);
+      renderHints(payload.prefilledCoach.hints);
+    } else {
+      // Fire background coach hints IN PARALLEL while buyer audio plays!
+      fetchCoachHintsAsync(latestBuyerText, lastUserText);
+    }
 
     const afterBuyerDone = () => {
       if (!isCallActive) return;
@@ -624,27 +654,26 @@
 
   async function requestTextTurn() {
     setVisualState('thinking', '对方正在接话…');
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user' && m.content !== '__START__');
     try {
-      const res = await fetch('/api/chat', {
+      const res = await fetch('/api/fast-reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages,
-          includeAudio: true,
           ttsVoice: getActiveVoice(),
           ttsRate: speechRateSelect.value || '-5%',
           settings: {
             buyer: buyerSelect.value,
             stage: stageSelect.value,
             product: productSelect.value,
-            difficulty: hintModeSelect.value === 'off' ? 'Hardcore' : 'Intermediate',
           },
           llmConfig,
         }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '请求失败');
-      await handleBuyerPayload(payload);
+      await handleFastPayload(payload, lastUserMsg?.content || '');
     } catch (err) {
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '连接异常，请检查 ⚙️ 设置');
@@ -655,28 +684,26 @@
     setVisualState('thinking', '对方正在听并回复…');
     updateSubtitle({ speaker: '我 (语音已发送)', en: '🎙️ 语音已发送，等待对方接话…', isBuyer: false });
     try {
-      const res = await fetch('/api/chat-audio', {
+      const res = await fetch('/api/fast-reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           audioBase64,
           mimeType,
           messages,
-          includeAudio: true,
           ttsVoice: getActiveVoice(),
           ttsRate: speechRateSelect.value || '-5%',
           settings: {
             buyer: buyerSelect.value,
             stage: stageSelect.value,
             product: productSelect.value,
-            difficulty: hintModeSelect.value === 'off' ? 'Hardcore' : 'Intermediate',
           },
           llmConfig,
         }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '语音发送失败');
-      await handleBuyerPayload(payload);
+      await handleFastPayload(payload, payload.user_transcript || '');
     } catch (err) {
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '请重试，或点 ⌨️ 临时打字');
