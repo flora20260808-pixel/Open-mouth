@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207g" />
+  <link rel="stylesheet" href="/styles.css?v=20261207h" />
 </head>
 <body>
   <div class="app-shell">
@@ -380,6 +380,14 @@
         <hr class="divider" />
 
         <div class="form-group">
+          <label>语音识别模式（砍掉 7 秒等待的关键设置）</label>
+          <select id="sttModeSelect">
+            <option value="browser">⚡ 极速本地实时识别（0秒等待 · 推荐 iPhone Safari / Edge / Chrome）</option>
+            <option value="cloud">☁️ 云端录音识别（硅基流动 / Groq Whisper，兼容所有浏览器）</option>
+          </select>
+        </div>
+
+        <div class="form-group">
           <label>海外客户真人音色（微软 Azure Neural）</label>
           <select id="voiceSelect">
             <option value="auto">自动匹配当前客户人设（推荐）</option>
@@ -415,7 +423,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261207g"></script>
-  <script src="/app.js?v=20261207g"></script>
+  <script src="/womic-data.js?v=20261207h"></script>
+  <script src="/app.js?v=20261207h"></script>
 </body>
 </html>

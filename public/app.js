@@ -89,6 +89,7 @@
   const sttApiKeyInput = $('sttApiKeyInput');
   const sttBaseUrlInput = $('sttBaseUrlInput');
   const sttModelInput = $('sttModelInput');
+  const sttModeSelect = $('sttModeSelect');
   const voiceSelect = $('voiceSelect');
   const testVoiceBtn = $('testVoiceBtn');
   const saveSettingsBtn = $('saveSettingsBtn');
@@ -132,6 +133,10 @@
   let micStream = null;
   let mediaRecorder = null;
   let recordedChunks = [];
+  let browserRecognition = null;
+  let browserTranscript = '';
+  let browserSilenceTimer = null;
+  let usingBrowserSttNow = false;
   let analyser = null;
   let vadRafId = null;
   let hasDetectedSpeech = false;
@@ -162,13 +167,14 @@
         sttApiKey: saved.sttApiKey || '',
         sttBaseUrl: saved.sttBaseUrl || 'https://api.siliconflow.cn/v1',
         sttModel: saved.sttModel || 'FunAudioLLM/SenseVoiceSmall',
+        sttMode: saved.sttMode || 'browser',
         voice: saved.voice || 'auto',
       };
     } catch {
       return {
         provider: 'demo', apiKey: '', baseUrl: '', model: '',
         sttApiKey: '', sttBaseUrl: 'https://api.siliconflow.cn/v1',
-        sttModel: 'FunAudioLLM/SenseVoiceSmall', voice: 'auto',
+        sttModel: 'FunAudioLLM/SenseVoiceSmall', sttMode: 'browser', voice: 'auto',
       };
     }
   }
@@ -378,6 +384,76 @@
     avatarStage.querySelectorAll('.aura').forEach((r) => (r.style.transform = ''));
   }
 
+  function startBrowserFastSTT() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return false;
+
+    try {
+      const rec = new SR();
+      rec.lang = 'en-US';
+      rec.continuous = true;
+      rec.interimResults = true;
+      browserRecognition = rec;
+      browserTranscript = '';
+      usingBrowserSttNow = true;
+
+      rec.onstart = () => {
+        setVisualState('user-listening', handsFreeToggle.checked
+          ? '⚡ 极速收音中，请直接说英语…（停顿 2 秒自动发）'
+          : '⚡ 极速收音中… 说完点下方按钮发送');
+      };
+
+      rec.onresult = (event) => {
+        let finalStr = '';
+        let interimStr = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalStr += t + ' ';
+          else interimStr += t;
+        }
+        browserTranscript = (finalStr + interimStr).trim();
+        if (browserTranscript) {
+          updateSubtitle({ speaker: '我 (实时识别)', en: browserTranscript, isBuyer: false });
+          if (handsFreeToggle.checked) {
+            clearTimeout(browserSilenceTimer);
+            browserSilenceTimer = setTimeout(() => {
+              if (callState === 'user-listening' && usingBrowserSttNow && browserTranscript) {
+                finishUserRecording(true);
+              }
+            }, 2000);
+          }
+        }
+      };
+
+      rec.onerror = (e) => {
+        console.warn('Browser STT error, falling back to cloud:', e.error);
+        clearTimeout(browserSilenceTimer);
+        usingBrowserSttNow = false;
+        browserRecognition = null;
+        if (callState === 'user-listening' && isCallActive && e.error !== 'no-speech' && e.error !== 'aborted') {
+          startCloudMicRecording();
+        }
+      };
+
+      rec.onend = () => {
+        // On iOS Safari, continuous recognition may end after a pause
+        if (callState === 'user-listening' && usingBrowserSttNow && isCallActive) {
+          if (browserTranscript.trim()) {
+            finishUserRecording(true);
+          } else {
+            try { rec.start(); } catch { usingBrowserSttNow = false; startCloudMicRecording(); }
+          }
+        }
+      };
+
+      rec.start();
+      return true;
+    } catch {
+      usingBrowserSttNow = false;
+      return false;
+    }
+  }
+
   async function startListeningForUser() {
     if (!isCallActive || isMuted) {
       setVisualState('idle', isMuted ? '🔇 已静音 · 取消静音后继续' : '轮到你了，点击下方按钮开口');
@@ -385,6 +461,14 @@
     }
     stopBuyerAudio();
 
+    if (llmConfig.sttMode === 'browser' && startBrowserFastSTT()) {
+      return;
+    }
+    await startCloudMicRecording();
+  }
+
+  async function startCloudMicRecording() {
+    usingBrowserSttNow = false;
     try {
       const stream = await ensureMicStream();
       recordedChunks = [];
@@ -394,7 +478,8 @@
 
       const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
       const mimeType = preferred.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const recOpts = mimeType ? { mimeType, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 };
+      mediaRecorder = new MediaRecorder(stream, recOpts);
       mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
       mediaRecorder.start(200);
 
@@ -456,6 +541,28 @@
 
   function finishUserRecording(shouldSend) {
     stopVadLoop();
+    clearTimeout(browserSilenceTimer);
+
+    if (usingBrowserSttNow || browserRecognition) {
+      const text = browserTranscript.trim();
+      const rec = browserRecognition;
+      usingBrowserSttNow = false;
+      browserRecognition = null;
+      browserTranscript = '';
+      try { rec?.stop(); } catch {}
+
+      if (shouldSend && isCallActive && text) {
+        transcriptHistory.push({ role: 'user', text });
+        messages.push({ role: 'user', content: text });
+        updateSubtitle({ speaker: '我 (Womic Sales)', en: text, isBuyer: false });
+        requestTextTurn();
+      } else if (shouldSend && isCallActive) {
+        if (handsFreeToggle.checked && !isMuted) startListeningForUser();
+        else setVisualState('idle', '没听清，请再说一次');
+      }
+      return;
+    }
+
     if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
     const rec = mediaRecorder;
     const mime = rec.mimeType || 'audio/webm';
@@ -1117,6 +1224,7 @@
     sttApiKeyInput.value = llmConfig.sttApiKey || '';
     sttBaseUrlInput.value = llmConfig.sttBaseUrl || 'https://api.siliconflow.cn/v1';
     sttModelInput.value = llmConfig.sttModel || 'FunAudioLLM/SenseVoiceSmall';
+    if (sttModeSelect) sttModeSelect.value = llmConfig.sttMode || 'browser';
     voiceSelect.value = llmConfig.voice || 'auto';
     syncProviderUI();
     settingsModal.hidden = false;
@@ -1145,6 +1253,7 @@
       sttApiKey: sttApiKeyInput.value.trim(),
       sttBaseUrl: sttBaseUrlInput.value.trim() || 'https://api.siliconflow.cn/v1',
       sttModel: sttModelInput.value.trim() || 'FunAudioLLM/SenseVoiceSmall',
+      sttMode: sttModeSelect ? sttModeSelect.value : 'browser',
       voice: voiceSelect.value,
     };
     saveConfig();
