@@ -1222,15 +1222,17 @@
   // ==================== LEARNING MODULE 2: COMMON PHRASES ====================
   function renderPhraseFilters() {
     const cats = [
-      { id: 'all', label: '全部' },
-      { id: 'notebook', label: `🔥 我的错题/金句本 (${notebookItems.length})` },
-      { id: 'fav', label: `⭐ 已收藏 (${favPhrases.size})` },
+      { id: 'all', label: `全部 (${DATA.phrases.length})` },
+      { id: 'notebook', label: `🔥 金句本 (${notebookItems.length})` },
+      { id: 'fav', label: `⭐ 收藏 (${favPhrases.size})` },
       { id: 'icebreak', label: '破冰开场' },
       { id: 'inquiry', label: '询盘澄清' },
       { id: 'price', label: '报价砍价' },
-      { id: 'payment', label: '付款交期' },
+      { id: 'payment', label: '付款方式' },
+      { id: 'delivery', label: '交期排产' },
       { id: 'quality', label: '品质验货' },
       { id: 'closing', label: '逼单签PI' },
+      { id: 'shipping', label: '出货催款' },
       { id: 'claim', label: '售后客诉' },
     ];
     phraseFilters.innerHTML = '';
@@ -1332,10 +1334,12 @@
   // ==================== LEARNING MODULE 3: STEEL VOCABULARY ====================
   function renderVocabFilters() {
     const cats = [
-      { id: 'all', label: '全部词汇' },
+      { id: 'all', label: `全部词汇 (${DATA.vocab.length})` },
       { id: 'pipes', label: '钢管类' },
       { id: 'plates', label: '钢板类' },
       { id: 'fittings', label: '管件法兰' },
+      { id: 'surface', label: '表面防腐' },
+      { id: 'process', label: '工艺与缺陷' },
       { id: 'qa', label: '标准检测' },
       { id: 'trade', label: '贸易物流' },
     ];
