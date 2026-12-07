@@ -1002,6 +1002,11 @@
 
     const afterBuyerDone = () => {
       if (!isCallActive) return;
+      if (payload.callEnded) {
+        setVisualState('idle', '📞 对方已礼貌挂断，正在生成复盘报告…');
+        setTimeout(() => hangupAndReview(), 500);
+        return;
+      }
       if (handsFreeToggle.checked && !isMuted) startListeningForUser();
       else setVisualState('idle', '轮到你了，点击下方按钮开口回复');
     };
