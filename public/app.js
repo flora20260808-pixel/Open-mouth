@@ -175,8 +175,12 @@
   let hintsRevealedForTurn = false;
   let inlineHintsVisible = true;
 
-  // Audio & TTS Cache (0ms replay!)
+  // Audio & TTS Cache (single unlocked Audio element for iOS/Android mobile autoplay!)
   const ttsCache = new Map();
+  const sharedAudio = new Audio();
+  sharedAudio.playsInline = true;
+  let audioUnlocked = false;
+  let isTurnInFlight = false;
   let currentAudio = null;
   let activeDialoguePlaybackId = null;
   let audioCtx = null;
@@ -398,29 +402,67 @@
     btn.onclick = () => switchView(btn.dataset.view);
   });
 
-  // ==================== AUDIO PLAYBACK & CACHE ====================
-  function stopBuyerAudio() {
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.src = '';
-      currentAudio = null;
-    }
+  // ==================== AUDIO PLAYBACK & MOBILE UNLOCK ====================
+  // Tiny silent WAV unlocked synchronously on user gesture so iOS Safari / Android Chrome allow playback after async fetch
+  const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+  function unlockMobileAudio() {
+    if (audioUnlocked) return;
+    try {
+      sharedAudio.src = SILENT_WAV;
+      const p = sharedAudio.play();
+      if (p && p.then) {
+        p.then(() => {
+          sharedAudio.pause();
+          sharedAudio.currentTime = 0;
+          audioUnlocked = true;
+        }).catch(() => {});
+      }
+    } catch {}
   }
 
-  function playBase64Audio(base64, { isCallTurn = false, onEnded = null } = {}) {
+  function stopBuyerAudio() {
+    sharedAudio.onended = null;
+    sharedAudio.onerror = null;
+    try {
+      sharedAudio.pause();
+      sharedAudio.currentTime = 0;
+    } catch {}
+    currentAudio = null;
+  }
+
+  function playAudioSrc(src, { isCallTurn = false, onEnded = null } = {}) {
     stopBuyerAudio();
-    const audio = new Audio(`data:audio/mpeg;base64,${base64}`);
-    currentAudio = audio;
+    sharedAudio.src = src;
+    currentAudio = sharedAudio;
+
     if (isCallTurn) setVisualState('buyer-speaking', '🔊 对方正在讲话…（可点下方随时插话）');
-    audio.onended = () => {
-      if (currentAudio === audio) currentAudio = null;
-      if (onEnded) onEnded();
+
+    sharedAudio.onended = () => {
+      if (currentAudio === sharedAudio) currentAudio = null;
+      if (onEnded) setTimeout(onEnded, isCallTurn ? 420 : 0);
     };
-    audio.onerror = () => {
-      if (currentAudio === audio) currentAudio = null;
-      if (onEnded) onEnded();
+    sharedAudio.onerror = () => {
+      if (currentAudio === sharedAudio) currentAudio = null;
+      if (isCallTurn) {
+        setVisualState('idle', '⚠️ 语音播放异常，请点字幕下方「🔊 重听」或点击按钮回复');
+      } else if (onEnded) {
+        onEnded();
+      }
     };
-    return audio.play().catch(() => { if (onEnded) onEnded(); });
+
+    return sharedAudio.play().catch((err) => {
+      console.warn('Audio play blocked:', err);
+      if (currentAudio === sharedAudio) currentAudio = null;
+      // NEVER auto-trigger next turn on autoplay block (prevents runaway multi-turn jumping!)
+      if (isCallTurn) {
+        setVisualState('idle', '🔇 手机拦截了自动发声，请点字幕下方「🔊 重听」听客户讲话');
+      }
+    });
+  }
+
+  function playBase64Audio(base64, opts = {}) {
+    return playAudioSrc(`data:audio/mpeg;base64,${base64}`, opts);
   }
 
   async function speakNeural(text, { voice = null, rate = null, isCallTurn = false, onEnded = null } = {}) {
@@ -445,21 +487,14 @@
         ttsCache.set(cacheKey, url);
       }
 
-      const audio = new Audio(url);
-      currentAudio = audio;
-      if (isCallTurn) setVisualState('buyer-speaking', '🔊 对方正在讲话…（可点下方随时插话）');
-      audio.onended = () => {
-        if (currentAudio === audio) currentAudio = null;
-        if (onEnded) onEnded();
-      };
-      audio.onerror = () => {
-        if (currentAudio === audio) currentAudio = null;
-        if (onEnded) onEnded();
-      };
-      await audio.play();
+      await playAudioSrc(url, { isCallTurn, onEnded });
     } catch (err) {
       console.warn('TTS error:', err);
-      if (onEnded) onEnded();
+      if (isCallTurn) {
+        setVisualState('idle', '⚠️ 语音合成失败，请点「🔊 重听」或直接回复');
+      } else if (onEnded) {
+        onEnded();
+      }
     }
   }
 
@@ -675,8 +710,9 @@
       source.connect(analyser);
 
       const dataArray = new Uint8Array(analyser.fftSize);
-      const SPEECH_THRESHOLD = 0.025;
-      const SILENCE_MS = 2000; // Comfortable 2-second pause before auto-send
+      const SPEECH_THRESHOLD = 0.036;
+      const SILENCE_MS = 2000;
+      let speechFrames = 0;
 
       const tick = () => {
         if (callState !== 'user-listening' || !mediaRecorder || mediaRecorder.state !== 'recording') {
@@ -697,10 +733,14 @@
         });
 
         const now = Date.now();
-        if (rms > SPEECH_THRESHOLD) {
-          hasDetectedSpeech = true;
+        // Ignore the first 400ms after opening mic to avoid speaker tail / click pop
+        if (now - recordStartTs > 400 && rms > SPEECH_THRESHOLD) {
+          speechFrames++;
+          if (speechFrames >= 8) {
+            hasDetectedSpeech = true;
+          }
           silenceStartTs = 0;
-        } else if (handsFreeToggle.checked && hasDetectedSpeech && now - recordStartTs > 750) {
+        } else if (handsFreeToggle.checked && hasDetectedSpeech && now - recordStartTs > 1000) {
           if (!silenceStartTs) silenceStartTs = now;
           if (now - silenceStartTs > SILENCE_MS) {
             finishUserRecording(true);
@@ -974,6 +1014,8 @@
   }
 
   async function requestTextTurn() {
+    if (isTurnInFlight) return;
+    isTurnInFlight = true;
     setVisualState('thinking', '对方正在接话…');
     const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user' && m.content !== '__START__');
     try {
@@ -995,14 +1037,18 @@
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '请求失败');
+      isTurnInFlight = false;
       await handleFastPayload(payload, lastUserMsg?.content || '');
     } catch (err) {
+      isTurnInFlight = false;
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '连接异常，请检查 ⚙️ 设置');
     }
   }
 
   async function sendAudioTurn(audioBase64, mimeType, userAudioUrl = null) {
+    if (isTurnInFlight) return;
+    isTurnInFlight = true;
     setVisualState('thinking', '对方正在听并回复…');
     updateSubtitle({ speaker: '我 (语音已发送)', en: '🎙️ 语音已发送，等待对方接话…', isBuyer: false });
     try {
@@ -1026,17 +1072,22 @@
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '语音发送失败');
+      isTurnInFlight = false;
       await handleFastPayload(payload, payload.user_transcript || '', userAudioUrl);
     } catch (err) {
+      isTurnInFlight = false;
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '请重试，或点 ⌨️ 临时打字');
     }
   }
 
   async function startPhoneCall() {
+    // Synchronously unlock mobile audio on user tap BEFORE any await!
+    unlockMobileAudio();
     stopDialoguePlayback();
     stopBuyerAudio();
     finishUserRecording(false);
+    isTurnInFlight = false;
     try { await ensureMicStream(); } catch {}
 
     isCallActive = true;
