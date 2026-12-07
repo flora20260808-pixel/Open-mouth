@@ -399,7 +399,7 @@
       mediaRecorder.start(200);
 
       setVisualState('user-listening', handsFreeToggle.checked
-        ? '🎙️ 请直接开口说…（停顿 1.1 秒自动发送）'
+        ? '🎙️ 请直接开口说…（停顿 2 秒自动发送）'
         : '🎙️ 正在录音… 说完请点下方按钮发送');
 
       if (!audioCtx || audioCtx.state === 'closed') {
@@ -414,7 +414,7 @@
 
       const dataArray = new Uint8Array(analyser.fftSize);
       const SPEECH_THRESHOLD = 0.025;
-      const SILENCE_MS = 950; // Snappy phone-call handoff
+      const SILENCE_MS = 2000; // Comfortable 2-second pause before auto-send
 
       const tick = () => {
         if (callState !== 'user-listening' || !mediaRecorder || mediaRecorder.state !== 'recording') {
