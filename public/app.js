@@ -17,11 +17,15 @@
   const handsFreeToggle = $('handsFreeToggle');
   const blindModeToggle = $('blindModeToggle');
   const speechRateSelect = $('speechRateSelect');
+  const desktopRfqBtn = $('desktopRfqBtn');
   const desktopCustomSceneBtn = $('desktopCustomSceneBtn');
   const historyBtn = $('historyBtn');
 
   const liveIndicator = $('liveIndicator');
   const callTimerEl = $('callTimer');
+  const dealBarFill = $('dealBarFill');
+  const dealScoreText = $('dealScoreText');
+  const dealDeltaToast = $('dealDeltaToast');
   const avatarStage = $('avatarStage');
   const callerAvatar = $('callerAvatar');
   const callerName = $('callerName');
@@ -55,8 +59,13 @@
   // Mobile Top & Scene Sheet
   const mobileSceneBtn = $('mobileSceneBtn');
   const mobileSceneLabel = $('mobileSceneLabel');
+  const mobileRfqBtn = $('mobileRfqBtn');
   const mobileHistoryBtn = $('mobileHistoryBtn');
   const mobileSettingsBtn = $('mobileSettingsBtn');
+  const rfqModal = $('rfqModal');
+  const closeRfqBtn = $('closeRfqBtn');
+  const okRfqBtn = $('okRfqBtn');
+  const rfqBody = $('rfqBody');
   const mobileSceneModal = $('mobileSceneModal');
   const closeMobileSceneBtn = $('closeMobileSceneBtn');
   const applyMobileSceneBtn = $('applyMobileSceneBtn');
@@ -145,11 +154,16 @@
   const FAV_KEY = 'womic_fav_phrases_v1';
   const CUSTOM_DIALOGUES_KEY = 'womic_custom_dialogues_v1';
   const CUSTOM_OPTIONS_KEY = 'womic_custom_options_v1';
+  const NOTEBOOK_KEY = 'womic_notebook_v1';
   let llmConfig = loadConfig();
   let favPhrases = loadFavs();
   let customDialogues = loadCustomDialogues();
   let customOptions = loadCustomOptions();
+  let notebookItems = loadNotebook();
   let customScenarioText = '';
+  let currentRfq = null;
+  let dealScore = 50;
+  let lastUserAudioUrl = null;
   let messages = [];
   let transcriptHistory = [];
   let isCallActive = false;
@@ -253,6 +267,65 @@
 
   function saveCustomOptions() {
     localStorage.setItem(CUSTOM_OPTIONS_KEY, JSON.stringify(customOptions));
+  }
+
+  function loadNotebook() {
+    try { return JSON.parse(localStorage.getItem(NOTEBOOK_KEY) || '[]'); }
+    catch { return []; }
+  }
+
+  function saveNotebook() {
+    localStorage.setItem(NOTEBOOK_KEY, JSON.stringify(notebookItems));
+  }
+
+  function addToNotebook(enText, noteZh) {
+    const clean = String(enText || '').trim();
+    if (!clean || clean.length < 8) return;
+    if (notebookItems.some((x) => x.en.toLowerCase() === clean.toLowerCase())) return;
+    notebookItems.unshift({
+      id: `nb-${Date.now()}`,
+      en: clean,
+      zh: noteZh || '实战通话 AI 教练润色金句',
+      date: new Date().toLocaleDateString('zh-CN'),
+    });
+    if (notebookItems.length > 80) notebookItems = notebookItems.slice(0, 80);
+    saveNotebook();
+    renderPhraseFilters();
+    if (currentPhraseCat === 'notebook') renderPhrases();
+  }
+
+  function setDealScore(score, delta = 0, reason = '') {
+    dealScore = Math.max(0, Math.min(100, Math.round(score)));
+    if (dealBarFill) {
+      dealBarFill.style.width = `${dealScore}%`;
+      dealBarFill.style.background = dealScore >= 70
+        ? 'linear-gradient(90deg, #22c55e, #10b981)'
+        : dealScore >= 40
+          ? 'linear-gradient(90deg, #f59e0b, #22c55e)'
+          : 'linear-gradient(90deg, #ef4444, #f59e0b)';
+    }
+    if (dealScoreText) dealScoreText.textContent = `${dealScore}%`;
+    if (dealDeltaToast && delta !== 0) {
+      dealDeltaToast.hidden = false;
+      dealDeltaToast.className = `deal-delta ${delta > 0 ? 'up' : 'down'}`;
+      dealDeltaToast.textContent = `${delta > 0 ? '+' : ''}${delta}%${reason ? ' ' + reason : ''}`;
+      setTimeout(() => { dealDeltaToast.hidden = true; }, 4500);
+    }
+  }
+
+  function renderRfqModal() {
+    if (!rfqBody) return;
+    if (!currentRfq) {
+      rfqBody.innerHTML = '<p class="muted">拨通电话后，这里会自动显示本通电话的专属钢材询盘规格、吨位和成本底价参考！</p>';
+      return;
+    }
+    rfqBody.innerHTML = `
+      <div class="rfq-row"><strong>🌍 贸易条款与目的港</strong>${escapeHtml(currentRfq.port)}</div>
+      <div class="rfq-row"><strong>📦 询盘产品与规格</strong>${escapeHtml(currentRfq.items)}</div>
+      <div class="rfq-row"><strong>💰 Womic 成本底价参考</strong>${escapeHtml(currentRfq.floorPrice)}</div>
+      <div class="rfq-row"><strong>🚢 排产与交期参考</strong>${escapeHtml(currentRfq.leadTime)}</div>
+      <div class="rfq-row"><strong>⚠️ 本单核心谈判难点</strong>${escapeHtml(currentRfq.challenge)}</div>
+    `;
   }
 
   function injectCustomOptionsIntoSelects() {
@@ -679,8 +752,9 @@
         else setVisualState('idle', '声音太短，请再试一次');
         return;
       }
+      lastUserAudioUrl = URL.createObjectURL(blob);
       const base64 = await blobToBase64(blob);
-      await sendAudioTurn(base64, mime.split(';')[0]);
+      await sendAudioTurn(base64, mime.split(';')[0], lastUserAudioUrl);
     };
     try { rec.stop(); } catch {}
   }
@@ -796,7 +870,30 @@
     if (!feedback || (!feedback.praise && !feedback.better_expression && !feedback.pro_tip)) return;
     feedbackContent.innerHTML = '';
     if (feedback.praise) feedbackContent.innerHTML += `<div class="feedback-block"><strong>✅ 亮点</strong>${escapeHtml(feedback.praise)}</div>`;
-    if (feedback.better_expression) feedbackContent.innerHTML += `<div class="feedback-block"><strong>✨ 更地道口语</strong>${escapeHtml(feedback.better_expression)}</div>`;
+    if (feedback.better_expression) {
+      addToNotebook(feedback.better_expression, feedback.pro_tip || '通话中教练润色升级句');
+      const block = document.createElement('div');
+      block.className = 'feedback-block';
+      block.innerHTML = `<strong>✨ 更地道口语（已自动存入金句本）</strong><div>${escapeHtml(feedback.better_expression)}</div>`;
+      const row = document.createElement('div');
+      row.className = 'audio-compare-row';
+      const coachPlayBtn = document.createElement('button');
+      coachPlayBtn.className = 'btn-mini';
+      coachPlayBtn.textContent = '🔊 听教练地道版';
+      coachPlayBtn.onclick = () => speakNeural(feedback.better_expression);
+      row.appendChild(coachPlayBtn);
+
+      if (lastUserAudioUrl) {
+        const myUrl = lastUserAudioUrl;
+        const selfPlayBtn = document.createElement('button');
+        selfPlayBtn.className = 'btn-mini';
+        selfPlayBtn.textContent = '🎙️ 回听我刚才说的';
+        selfPlayBtn.onclick = () => { stopBuyerAudio(); new Audio(myUrl).play().catch(() => {}); };
+        row.appendChild(selfPlayBtn);
+      }
+      block.appendChild(row);
+      feedbackContent.appendChild(block);
+    }
     if (feedback.pro_tip) feedbackContent.innerHTML += `<div class="feedback-block"><strong>📌 钢铁 / 外贸加分点</strong>${escapeHtml(feedback.pro_tip)}</div>`;
   }
 
@@ -810,6 +907,9 @@
       if (!res.ok) return;
       const coach = await res.json();
       if (buyerReply !== latestBuyerText) return; // Ignore stale turn
+      if (typeof coach.deal_delta === 'number' && coach.deal_delta !== 0) {
+        setDealScore(dealScore + coach.deal_delta, coach.deal_delta, coach.deal_reason || '');
+      }
       if (coach.buyer_reply_zh) {
         latestBuyerZh = coach.buyer_reply_zh;
         subtitleZh.textContent = latestBuyerZh;
@@ -824,11 +924,15 @@
     }
   }
 
-  async function handleFastPayload(payload, lastUserText) {
+  async function handleFastPayload(payload, lastUserText, userAudioUrl = null) {
+    if (payload.rfq) {
+      currentRfq = payload.rfq;
+      renderRfqModal();
+    }
     if (payload.user_transcript) {
       const last = transcriptHistory[transcriptHistory.length - 1];
       if (!last || last.role !== 'user') {
-        transcriptHistory.push({ role: 'user', text: payload.user_transcript });
+        transcriptHistory.push({ role: 'user', text: payload.user_transcript, audioUrl: userAudioUrl });
         messages.push({ role: 'user', content: payload.user_transcript });
       }
       lastUserText = payload.user_transcript;
@@ -847,10 +951,12 @@
     hintsRevealedForTurn = false;
 
     if (payload.prefilledCoach) {
+      if (typeof payload.prefilledCoach.deal_delta === 'number' && payload.prefilledCoach.deal_delta !== 0) {
+        setDealScore(dealScore + payload.prefilledCoach.deal_delta, payload.prefilledCoach.deal_delta, payload.prefilledCoach.deal_reason || '');
+      }
       renderFeedback(payload.prefilledCoach.feedback);
       renderHints(payload.prefilledCoach.hints);
     } else {
-      // Fire background coach hints IN PARALLEL while buyer audio plays!
       fetchCoachHintsAsync(latestBuyerText, lastUserText);
     }
 
@@ -896,7 +1002,7 @@
     }
   }
 
-  async function sendAudioTurn(audioBase64, mimeType) {
+  async function sendAudioTurn(audioBase64, mimeType, userAudioUrl = null) {
     setVisualState('thinking', '对方正在听并回复…');
     updateSubtitle({ speaker: '我 (语音已发送)', en: '🎙️ 语音已发送，等待对方接话…', isBuyer: false });
     try {
@@ -920,7 +1026,7 @@
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || '语音发送失败');
-      await handleFastPayload(payload, payload.user_transcript || '');
+      await handleFastPayload(payload, payload.user_transcript || '', userAudioUrl);
     } catch (err) {
       updateSubtitle({ speaker: '系统提示', en: `⚠️ ${err.message}`, isBuyer: false });
       setVisualState('idle', '请重试，或点 ⌨️ 临时打字');
@@ -938,6 +1044,9 @@
     muteBtn.classList.remove('active');
     messages = [{ role: 'user', content: '__START__' }];
     transcriptHistory = [];
+    currentRfq = null;
+    lastUserAudioUrl = null;
+    setDealScore(50, 0, '');
     updateCallerHeader();
     feedbackContent.innerHTML = '<span class="muted">开口回复后，这里会即时点评你的表达并给出更地道的商务口语替换。</span>';
 
@@ -966,7 +1075,15 @@
         const payload = await res.json();
         if (!res.ok) throw new Error(payload.error || '复盘失败');
         const r = payload.data;
+        const verdictCls = dealScore >= 72 ? 'win' : dealScore >= 45 ? 'mid' : 'lose';
+        const verdictText = dealScore >= 72
+          ? `🎉 恭喜拿下意向订单！（最终成交意向 ${dealScore}%）`
+          : dealScore >= 45
+            ? `🤝 稳住客户进入跟进/发 PI 阶段（最终意向 ${dealScore}%）`
+            : `❌ 客户意向偏低，建议复盘后再战（最终意向 ${dealScore}%）`;
+
         reviewBody.innerHTML = `
+          <div class="verdict-banner ${verdictCls}">${verdictText}</div>
           <div class="score-grid">
             <div class="score-box"><div class="score-val">${r.scores?.fluency || 4}/5</div><div class="score-label">口语自然度</div></div>
             <div class="score-box"><div class="score-val">${r.scores?.negotiation || 4}/5</div><div class="score-label">外贸谈判力</div></div>
@@ -1106,6 +1223,7 @@
   function renderPhraseFilters() {
     const cats = [
       { id: 'all', label: '全部' },
+      { id: 'notebook', label: `🔥 我的错题/金句本 (${notebookItems.length})` },
       { id: 'fav', label: `⭐ 已收藏 (${favPhrases.size})` },
       { id: 'icebreak', label: '破冰开场' },
       { id: 'inquiry', label: '询盘澄清' },
@@ -1127,6 +1245,44 @@
 
   function renderPhrases() {
     const q = (phraseSearch.value || '').trim().toLowerCase();
+
+    if (currentPhraseCat === 'notebook') {
+      const nbFiltered = notebookItems.filter((n) => !q || n.en.toLowerCase().includes(q) || n.zh.toLowerCase().includes(q));
+      phraseList.innerHTML = '';
+      if (!nbFiltered.length) {
+        phraseList.innerHTML = '<p class="muted" style="text-align:center;padding:24px;">通话中 AI 教练为你润色过的地道句会自动沉淀到这里，快去打一通电话吧！</p>';
+        return;
+      }
+      nbFiltered.forEach((n) => {
+        const card = document.createElement('div');
+        card.className = 'learn-card';
+        card.innerHTML = `
+          <div class="learn-card-main">
+            <div style="margin-bottom:4px;"><span class="tag-badge">🔥 金句本 · ${escapeHtml(n.date || '')}</span></div>
+            <div class="learn-card-en">${escapeHtml(n.en)}</div>
+            <div class="learn-card-zh">${escapeHtml(n.zh)}</div>
+          </div>
+          <div class="learn-card-actions">
+            <button class="fav-btn" title="已掌握，移出">🗑️</button>
+            <button class="icon-circle" title="真人发音">🔊</button>
+          </div>
+        `;
+        card.onclick = (e) => {
+          if (e.target.closest('.fav-btn')) return;
+          speakNeural(n.en, { voice: 'en-US-AndrewMultilingualNeural' });
+        };
+        card.querySelector('.fav-btn').onclick = (e) => {
+          e.stopPropagation();
+          notebookItems = notebookItems.filter((x) => x.id !== n.id);
+          saveNotebook();
+          renderPhraseFilters();
+          renderPhrases();
+        };
+        phraseList.appendChild(card);
+      });
+      return;
+    }
+
     const filtered = DATA.phrases.filter((p) => {
       if (currentPhraseCat === 'fav' && !favPhrases.has(p.en)) return false;
       if (currentPhraseCat !== 'all' && currentPhraseCat !== 'fav' && p.cat !== currentPhraseCat) return false;
@@ -1467,16 +1623,48 @@
     };
   }
 
-  // History Modal
+  // RFQ Sheet Modal
+  function openRfqModal() {
+    renderRfqModal();
+    rfqModal.hidden = false;
+  }
+  if (desktopRfqBtn) desktopRfqBtn.onclick = openRfqModal;
+  if (mobileRfqBtn) mobileRfqBtn.onclick = openRfqModal;
+  if (closeRfqBtn) closeRfqBtn.onclick = () => (rfqModal.hidden = true);
+  if (okRfqBtn) okRfqBtn.onclick = () => (rfqModal.hidden = true);
+
+  // History Modal (with self-recording playback!)
   function openHistory() {
-    historyBody.innerHTML = transcriptHistory.length
-      ? transcriptHistory.map((item) => `
-          <div class="history-item ${item.role}">
-            <strong>${item.role === 'buyer' ? escapeHtml(callerName.textContent) : '我'}：</strong>
-            <div>${escapeHtml(item.text)}</div>
-            ${item.zh ? `<div class="muted" style="font-size:12px;margin-top:3px;">${escapeHtml(item.zh)}</div>` : ''}
-          </div>`).join('')
-      : '<p class="muted">暂无通话记录</p>';
+    historyBody.innerHTML = '';
+    if (!transcriptHistory.length) {
+      historyBody.innerHTML = '<p class="muted">暂无通话记录</p>';
+    } else {
+      transcriptHistory.forEach((item) => {
+        const div = document.createElement('div');
+        div.className = `history-item ${item.role}`;
+        div.innerHTML = `
+          <strong>${item.role === 'buyer' ? escapeHtml(callerName.textContent) : '我 (Womic Sales)'}：</strong>
+          <div>${escapeHtml(item.text)}</div>
+          ${item.zh ? `<div class="muted" style="font-size:12px;margin-top:3px;">${escapeHtml(item.zh)}</div>` : ''}
+        `;
+        if (item.role === 'user' && item.audioUrl) {
+          const btn = document.createElement('button');
+          btn.className = 'btn-mini';
+          btn.style.marginTop = '6px';
+          btn.textContent = '🎙️ 回听我的录音';
+          btn.onclick = () => { stopBuyerAudio(); new Audio(item.audioUrl).play().catch(() => {}); };
+          div.appendChild(btn);
+        } else if (item.role === 'buyer') {
+          const btn = document.createElement('button');
+          btn.className = 'btn-mini';
+          btn.style.marginTop = '6px';
+          btn.textContent = '🔊 再听一遍';
+          btn.onclick = () => speakNeural(item.text);
+          div.appendChild(btn);
+        }
+        historyBody.appendChild(div);
+      });
+    }
     historyModal.hidden = false;
   }
   historyBtn.onclick = openHistory;

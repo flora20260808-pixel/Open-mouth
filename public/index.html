@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207j" />
+  <link rel="stylesheet" href="/styles.css?v=20261207k" />
 </head>
 <body>
   <div class="app-shell">
@@ -42,6 +42,7 @@
           <span class="caret">▾</span>
         </button>
         <div class="mobile-top-icons">
+          <button class="icon-circle" id="mobileRfqBtn" title="本单询盘与底价">📄</button>
           <button class="icon-circle" id="mobileHistoryBtn" title="通话记录">📝</button>
           <button class="icon-circle" id="mobileSettingsBtn" title="设置">⚙️</button>
         </div>
@@ -56,8 +57,11 @@
         <div class="desktop-call-strip">
           <select id="buyerSelect" title="海外客户">
             <option value="Ahmed — Middle East EPC Procurement Manager (Dubai, direct & price-sensitive, cares about API 5L & SGS)" data-voice="en-GB-RyanNeural" data-role="Gulf EPC · 迪拜" data-initials="AH">🇦🇪 Ahmed · 中东 EPC</option>
+            <option value="Raj — Indian EPC Procurement Director (Mumbai, extremely price-driven, compares local Indian mills, fast talker)" data-voice="en-IN-PrabhatNeural" data-role="Bharat Infra · 孟买(印度口音)" data-initials="RJ">🇮🇳 Raj · 印度总包 (印度口音)</option>
+            <option value="Wei — Southeast Asia Infrastructure Buyer (Singapore/Thailand, pragmatic, cares about CIF & fast stock delivery)" data-voice="en-SG-WayneNeural" data-role="Pacific EPC · 东南亚口音" data-initials="WE">🇸🇬 Wei · 东南亚工程 (新马口音)</option>
             <option value="Lukas — European Steel Distributor (Hamburg, polite & detail-oriented, cares about EN 10219 & MTC 3.1)" data-voice="en-US-AndrewMultilingualNeural" data-role="EuroSteel GmbH · 汉堡" data-initials="LK">🇩🇪 Lukas · 欧洲贸易商</option>
-            <option value="Emma — UK Offshore Engineering Buyer (London, sharp & professional, cares about marine plates & DNV)" data-voice="en-GB-SoniaNeural" data-role="NorthSea Marine · 伦敦" data-initials="EM">🇬🇧 Emma · 海工采购总监</option>
+            <option value="Emma — UK Offshore Engineering Buyer (London, sharp & professional, cares about marine plates & DNV)" data-voice="en-GB-SoniaNeural" data-role="NorthSea Marine · 伦敦" data-initials="EM">🇬🇧 Emma · 海工总监 (英音)</option>
+            <option value="Liam — Australian Mining Supply Manager (Perth, direct & practical, cares about wear plates & packing)" data-voice="en-AU-WilliamNeural" data-role="Outback Mining · 珀斯(澳音)" data-initials="LM">🇦🇺 Liam · 澳洲矿业 (澳音)</option>
             <option value="Carlos — South American Oil & Gas Buyer (Santiago, warm but cautious, cares about seamless pipes & packing)" data-voice="en-US-BrianNeural" data-role="Andes Energy · 圣地亚哥" data-initials="CA">🇨🇱 Carlos · 南美油气买家</option>
           </select>
 
@@ -87,6 +91,7 @@
             <option value="+5%">1.05x 自然</option>
             <option value="+15%">1.15x 偏快</option>
           </select>
+          <button class="pill-btn" id="desktopRfqBtn">📄 询盘底价单</button>
           <button class="pill-btn" id="desktopCustomSceneBtn">✏️ 自定义情景</button>
           <button class="pill-btn" id="historyBtn">📝 记录</button>
         </div>
@@ -95,9 +100,17 @@
           <!-- Phone Stage -->
           <div class="phone-stage">
             <div class="caller-center">
-              <div class="live-indicator" id="liveIndicator">
-                <span class="dot"></span>
-                <span id="callTimer">00:00</span>
+              <div class="status-metrics-row">
+                <div class="live-indicator" id="liveIndicator">
+                  <span class="dot"></span>
+                  <span id="callTimer">00:00</span>
+                </div>
+                <div class="deal-meter-pill" id="dealMeterPill" title="客户成交意向度">
+                  <span>🤝 意向</span>
+                  <div class="deal-bar"><div class="deal-bar-fill" id="dealBarFill" style="width:50%"></div></div>
+                  <strong id="dealScoreText">50%</strong>
+                  <span class="deal-delta" id="dealDeltaToast" hidden></span>
+                </div>
               </div>
 
               <div class="avatar-stage" id="avatarStage">
@@ -366,6 +379,22 @@
     </div>
   </div>
 
+  <!-- Live RFQ & Floor Price Sheet Modal -->
+  <div class="modal-backdrop" id="rfqModal" hidden>
+    <div class="modal modal-sheet">
+      <div class="modal-header">
+        <h3>📄 本单客户询盘与成本底价</h3>
+        <button class="btn-close" id="closeRfqBtn">✕</button>
+      </div>
+      <div class="modal-body" id="rfqBody">
+        <p class="muted">拨通电话后，系统会自动生成本通电话的专属钢材询盘单、吨位规格与成本底价参考，方便你边看底价边谈判！</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="okRfqBtn" style="width:100%;padding:10px;">知道了，继续谈判</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Custom Dialogue Generator Modal -->
   <div class="modal-backdrop" id="customDialogueModal" hidden>
     <div class="modal modal-sheet">
@@ -462,13 +491,16 @@
         <div class="form-group">
           <label>海外客户真人音色（微软 Azure Neural）</label>
           <select id="voiceSelect">
-            <option value="auto">自动匹配当前客户人设（推荐）</option>
-            <option value="en-US-AndrewMultilingualNeural">Andrew（美式暖男高管 · 极自然）</option>
-            <option value="en-GB-RyanNeural">Ryan（英式沉稳商务男声）</option>
-            <option value="en-US-BrianNeural">Brian（美式干练采购男声）</option>
-            <option value="en-GB-SoniaNeural">Sonia（英式知性采购总监女声）</option>
-            <option value="en-US-EmmaMultilingualNeural">Emma（美式清晰自然女声）</option>
-            <option value="en-AU-WilliamNeural">William（澳式商务男声）</option>
+            <option value="auto">自动匹配当前客户人设与口音（推荐）</option>
+            <option value="en-IN-PrabhatNeural">🇮🇳 Prabhat（真实印度商务男声 · 练听力神器）</option>
+            <option value="en-SG-WayneNeural">🇸🇬 Wayne（真实新加坡/东南亚商务男声）</option>
+            <option value="en-PH-JamesNeural">🇵🇭 James（真实菲律宾/亚太男声）</option>
+            <option value="en-AU-WilliamNeural">🇦🇺 William（澳式商务男声）</option>
+            <option value="en-GB-RyanNeural">🇬🇧 Ryan（英式沉稳商务男声）</option>
+            <option value="en-GB-SoniaNeural">🇬🇧 Sonia（英式知性采购总监女声）</option>
+            <option value="en-US-AndrewMultilingualNeural">🇺🇸 Andrew（美式暖男高管 · 极自然）</option>
+            <option value="en-US-BrianNeural">🇺🇸 Brian（美式干练采购男声）</option>
+            <option value="en-US-EmmaMultilingualNeural">🇺🇸 Emma（美式清晰自然女声）</option>
           </select>
         </div>
       </div>
@@ -495,7 +527,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261207j"></script>
-  <script src="/app.js?v=20261207j"></script>
+  <script src="/womic-data.js?v=20261207k"></script>
+  <script src="/app.js?v=20261207k"></script>
 </body>
 </html>
