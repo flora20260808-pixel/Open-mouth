@@ -26,6 +26,16 @@ function sendJson(res, statusCode, data) {
 }
 
 function readBody(req, maxBytes = 12_000_000) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body);
+  }
+  if (typeof req.body === 'string') {
+    try {
+      return Promise.resolve(req.body ? JSON.parse(req.body) : {});
+    } catch {
+      return Promise.reject(new Error('Invalid JSON payload'));
+    }
+  }
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
@@ -43,12 +53,17 @@ function readBody(req, maxBytes = 12_000_000) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   try {
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host}`);
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, service: 'womic-steel-voice-coach', tts: 'msedge-neural' });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'womic-steel-voice-coach',
+        tts: 'msedge-neural',
+        envConfigured: Boolean(process.env.DEEPSEEK_API_KEY || process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY),
+      });
     }
 
     if (req.method === 'POST' && reqUrl.pathname === '/api/tts') {
@@ -86,14 +101,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache, must-revalidate',
+    });
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     console.error('[Server Error]', err);
     sendJson(res, 500, { error: err.message || 'Internal Server Error' });
   }
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`Womic Steel Voice Coach running at http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  const server = http.createServer(requestHandler);
+  server.listen(PORT, HOST, () => {
+    console.log(`Womic Steel Voice Coach running at http://localhost:${PORT}`);
+  });
+}
+
+export default requestHandler;
