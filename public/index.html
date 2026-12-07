@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207i" />
+  <link rel="stylesheet" href="/styles.css?v=20261207j" />
 </head>
 <body>
   <div class="app-shell">
@@ -293,17 +293,60 @@
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label>海外客户画像</label>
+          <div class="field-label-row">
+            <label>海外客户画像</label>
+            <div class="field-mini-actions">
+              <button class="btn-mini" id="addCustomBuyerBtn" type="button">➕ 自定义</button>
+              <button class="btn-mini btn-mini-del" id="delCustomBuyerBtn" type="button" hidden>🗑️ 删除</button>
+            </div>
+          </div>
           <select id="mBuyerSelect"></select>
+          <div class="inline-add-box" id="addBuyerBox" hidden>
+            <input type="text" id="newBuyerNameInput" placeholder="客户称呼（如：Raj · 印度总包商）" />
+            <input type="text" id="newBuyerDescInput" placeholder="客户特点（如：极度敏感价格，常拿当地钢厂比价）" />
+            <div class="inline-add-btns">
+              <button class="btn btn-ghost" id="cancelAddBuyerBtn" type="button">取消</button>
+              <button class="btn btn-primary" id="saveAddBuyerBtn" type="button">保存并选用</button>
+            </div>
+          </div>
         </div>
+
         <div class="form-group">
-          <label>外贸通话阶段</label>
+          <div class="field-label-row">
+            <label>外贸通话阶段</label>
+            <div class="field-mini-actions">
+              <button class="btn-mini" id="addCustomStageBtn" type="button">➕ 自定义</button>
+              <button class="btn-mini btn-mini-del" id="delCustomStageBtn" type="button" hidden>🗑️ 删除</button>
+            </div>
+          </div>
           <select id="mStageSelect"></select>
+          <div class="inline-add-box" id="addStageBox" hidden>
+            <input type="text" id="newStageInput" placeholder="输入自定义阶段（如：催收70%尾款 / 工厂验厂接待）" />
+            <div class="inline-add-btns">
+              <button class="btn btn-ghost" id="cancelAddStageBtn" type="button">取消</button>
+              <button class="btn btn-primary" id="saveAddStageBtn" type="button">保存并选用</button>
+            </div>
+          </div>
         </div>
+
         <div class="form-group">
-          <label>Womic Steel 产品线</label>
+          <div class="field-label-row">
+            <label>Womic Steel 产品线</label>
+            <div class="field-mini-actions">
+              <button class="btn-mini" id="addCustomProductBtn" type="button">➕ 自定义</button>
+              <button class="btn-mini btn-mini-del" id="delCustomProductBtn" type="button" hidden>🗑️ 删除</button>
+            </div>
+          </div>
           <select id="mProductSelect"></select>
+          <div class="inline-add-box" id="addProductBox" hidden>
+            <input type="text" id="newProductInput" placeholder="输入自定义产品（如：API 5L X65 3PE 防腐管 + 弯头）" />
+            <div class="inline-add-btns">
+              <button class="btn btn-ghost" id="cancelAddProductBtn" type="button">取消</button>
+              <button class="btn btn-primary" id="saveAddProductBtn" type="button">保存并选用</button>
+            </div>
+          </div>
         </div>
+
         <div class="form-group">
           <label>客户语速</label>
           <select id="mRateSelect"></select>
@@ -452,7 +495,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261207i"></script>
-  <script src="/app.js?v=20261207i"></script>
+  <script src="/womic-data.js?v=20261207j"></script>
+  <script src="/app.js?v=20261207j"></script>
 </body>
 </html>

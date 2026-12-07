@@ -67,6 +67,27 @@
   const mHandsFreeToggle = $('mHandsFreeToggle');
   const mBlindModeToggle = $('mBlindModeToggle');
   const mCustomScenarioInput = $('mCustomScenarioInput');
+  const addCustomBuyerBtn = $('addCustomBuyerBtn');
+  const delCustomBuyerBtn = $('delCustomBuyerBtn');
+  const addBuyerBox = $('addBuyerBox');
+  const newBuyerNameInput = $('newBuyerNameInput');
+  const newBuyerDescInput = $('newBuyerDescInput');
+  const cancelAddBuyerBtn = $('cancelAddBuyerBtn');
+  const saveAddBuyerBtn = $('saveAddBuyerBtn');
+
+  const addCustomStageBtn = $('addCustomStageBtn');
+  const delCustomStageBtn = $('delCustomStageBtn');
+  const addStageBox = $('addStageBox');
+  const newStageInput = $('newStageInput');
+  const cancelAddStageBtn = $('cancelAddStageBtn');
+  const saveAddStageBtn = $('saveAddStageBtn');
+
+  const addCustomProductBtn = $('addCustomProductBtn');
+  const delCustomProductBtn = $('delCustomProductBtn');
+  const addProductBox = $('addProductBox');
+  const newProductInput = $('newProductInput');
+  const cancelAddProductBtn = $('cancelAddProductBtn');
+  const saveAddProductBtn = $('saveAddProductBtn');
 
   // Custom Dialogue Modal
   const openCustomDialogueBtn = $('openCustomDialogueBtn');
@@ -123,9 +144,11 @@
   const STORAGE_KEY = 'womic_voice_coach_config_v2';
   const FAV_KEY = 'womic_fav_phrases_v1';
   const CUSTOM_DIALOGUES_KEY = 'womic_custom_dialogues_v1';
+  const CUSTOM_OPTIONS_KEY = 'womic_custom_options_v1';
   let llmConfig = loadConfig();
   let favPhrases = loadFavs();
   let customDialogues = loadCustomDialogues();
+  let customOptions = loadCustomOptions();
   let customScenarioText = '';
   let messages = [];
   let transcriptHistory = [];
@@ -213,6 +236,60 @@
 
   function saveCustomDialogues() {
     localStorage.setItem(CUSTOM_DIALOGUES_KEY, JSON.stringify(customDialogues));
+  }
+
+  function loadCustomOptions() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CUSTOM_OPTIONS_KEY) || '{}');
+      return {
+        buyers: Array.isArray(parsed.buyers) ? parsed.buyers : [],
+        stages: Array.isArray(parsed.stages) ? parsed.stages : [],
+        products: Array.isArray(parsed.products) ? parsed.products : [],
+      };
+    } catch {
+      return { buyers: [], stages: [], products: [] };
+    }
+  }
+
+  function saveCustomOptions() {
+    localStorage.setItem(CUSTOM_OPTIONS_KEY, JSON.stringify(customOptions));
+  }
+
+  function injectCustomOptionsIntoSelects() {
+    // Remove previously injected custom options first
+    [buyerSelect, stageSelect, productSelect].forEach((sel) => {
+      sel.querySelectorAll('option[data-custom="1"]').forEach((o) => o.remove());
+    });
+
+    customOptions.buyers.forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = b.value;
+      opt.textContent = `⭐ ${b.label}`;
+      opt.dataset.custom = '1';
+      opt.dataset.customId = b.id;
+      opt.dataset.voice = b.voice || 'en-US-AndrewMultilingualNeural';
+      opt.dataset.role = b.role || '自定义客户';
+      opt.dataset.initials = b.initials || 'CU';
+      buyerSelect.appendChild(opt);
+    });
+
+    customOptions.stages.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.value;
+      opt.textContent = `⭐ ${s.label}`;
+      opt.dataset.custom = '1';
+      opt.dataset.customId = s.id;
+      stageSelect.appendChild(opt);
+    });
+
+    customOptions.products.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.value;
+      opt.textContent = `⭐ ${p.label}`;
+      opt.dataset.custom = '1';
+      opt.dataset.customId = p.id;
+      productSelect.appendChild(opt);
+    });
   }
 
   function updateModeBadge() {
@@ -1213,18 +1290,129 @@
   hintModeSelect.onchange = () => renderHints(latestHints);
   revealHintBtn.onclick = () => { hintsRevealedForTurn = true; renderHints(latestHints); };
 
-  // Mobile & Desktop Scene Sheet
+  // Mobile & Desktop Scene Sheet + Custom Options CRUD
   function cloneOptions(src, dst) { dst.innerHTML = src.innerHTML; dst.value = src.value; }
-  function openSceneModal() {
+
+  function syncDeleteButtons() {
+    const bOpt = mBuyerSelect.options[mBuyerSelect.selectedIndex];
+    const sOpt = mStageSelect.options[mStageSelect.selectedIndex];
+    const pOpt = mProductSelect.options[mProductSelect.selectedIndex];
+    delCustomBuyerBtn.hidden = bOpt?.dataset?.custom !== '1';
+    delCustomStageBtn.hidden = sOpt?.dataset?.custom !== '1';
+    delCustomProductBtn.hidden = pOpt?.dataset?.custom !== '1';
+  }
+
+  function refreshModalSelects(keepBuyer, keepStage, keepProduct) {
+    injectCustomOptionsIntoSelects();
     cloneOptions(buyerSelect, mBuyerSelect);
     cloneOptions(stageSelect, mStageSelect);
     cloneOptions(productSelect, mProductSelect);
+    if (keepBuyer) mBuyerSelect.value = keepBuyer;
+    if (keepStage) mStageSelect.value = keepStage;
+    if (keepProduct) mProductSelect.value = keepProduct;
+    syncDeleteButtons();
+  }
+
+  function openSceneModal() {
+    refreshModalSelects(buyerSelect.value, stageSelect.value, productSelect.value);
     cloneOptions(speechRateSelect, mRateSelect);
     mHandsFreeToggle.checked = handsFreeToggle.checked;
     mBlindModeToggle.checked = blindModeToggle.checked;
     if (mCustomScenarioInput) mCustomScenarioInput.value = customScenarioText;
+    addBuyerBox.hidden = true;
+    addStageBox.hidden = true;
+    addProductBox.hidden = true;
     mobileSceneModal.hidden = false;
   }
+
+  mBuyerSelect.onchange = syncDeleteButtons;
+  mStageSelect.onchange = syncDeleteButtons;
+  mProductSelect.onchange = syncDeleteButtons;
+
+  // Add / Delete Custom Buyer
+  addCustomBuyerBtn.onclick = () => {
+    addBuyerBox.hidden = !addBuyerBox.hidden;
+    if (!addBuyerBox.hidden) newBuyerNameInput.focus();
+  };
+  cancelAddBuyerBtn.onclick = () => (addBuyerBox.hidden = true);
+  saveAddBuyerBtn.onclick = () => {
+    const name = newBuyerNameInput.value.trim();
+    const desc = newBuyerDescInput.value.trim();
+    if (!name) return;
+    const item = {
+      id: `b-${Date.now()}`,
+      label: name,
+      value: desc ? `${name} — ${desc}` : name,
+      role: desc ? desc.slice(0, 18) : '自定义海外客户',
+      initials: name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 2).toUpperCase() || 'CU',
+      voice: 'en-US-AndrewMultilingualNeural',
+    };
+    customOptions.buyers.push(item);
+    saveCustomOptions();
+    newBuyerNameInput.value = '';
+    newBuyerDescInput.value = '';
+    addBuyerBox.hidden = true;
+    refreshModalSelects(item.value, mStageSelect.value, mProductSelect.value);
+  };
+  delCustomBuyerBtn.onclick = () => {
+    const opt = mBuyerSelect.options[mBuyerSelect.selectedIndex];
+    const cid = opt?.dataset?.customId;
+    if (!cid) return;
+    customOptions.buyers = customOptions.buyers.filter((x) => x.id !== cid);
+    saveCustomOptions();
+    refreshModalSelects(null, mStageSelect.value, mProductSelect.value);
+  };
+
+  // Add / Delete Custom Stage
+  addCustomStageBtn.onclick = () => {
+    addStageBox.hidden = !addStageBox.hidden;
+    if (!addStageBox.hidden) newStageInput.focus();
+  };
+  cancelAddStageBtn.onclick = () => (addStageBox.hidden = true);
+  saveAddStageBtn.onclick = () => {
+    const txt = newStageInput.value.trim();
+    if (!txt) return;
+    const item = { id: `s-${Date.now()}`, label: txt, value: txt };
+    customOptions.stages.push(item);
+    saveCustomOptions();
+    newStageInput.value = '';
+    addStageBox.hidden = true;
+    refreshModalSelects(mBuyerSelect.value, item.value, mProductSelect.value);
+  };
+  delCustomStageBtn.onclick = () => {
+    const opt = mStageSelect.options[mStageSelect.selectedIndex];
+    const cid = opt?.dataset?.customId;
+    if (!cid) return;
+    customOptions.stages = customOptions.stages.filter((x) => x.id !== cid);
+    saveCustomOptions();
+    refreshModalSelects(mBuyerSelect.value, null, mProductSelect.value);
+  };
+
+  // Add / Delete Custom Product
+  addCustomProductBtn.onclick = () => {
+    addProductBox.hidden = !addProductBox.hidden;
+    if (!addProductBox.hidden) newProductInput.focus();
+  };
+  cancelAddProductBtn.onclick = () => (addProductBox.hidden = true);
+  saveAddProductBtn.onclick = () => {
+    const txt = newProductInput.value.trim();
+    if (!txt) return;
+    const item = { id: `p-${Date.now()}`, label: txt, value: txt };
+    customOptions.products.push(item);
+    saveCustomOptions();
+    newProductInput.value = '';
+    addProductBox.hidden = true;
+    refreshModalSelects(mBuyerSelect.value, mStageSelect.value, item.value);
+  };
+  delCustomProductBtn.onclick = () => {
+    const opt = mProductSelect.options[mProductSelect.selectedIndex];
+    const cid = opt?.dataset?.customId;
+    if (!cid) return;
+    customOptions.products = customOptions.products.filter((x) => x.id !== cid);
+    saveCustomOptions();
+    refreshModalSelects(mBuyerSelect.value, mStageSelect.value, null);
+  };
+
   mobileSceneBtn.onclick = openSceneModal;
   if (desktopCustomSceneBtn) desktopCustomSceneBtn.onclick = openSceneModal;
   closeMobileSceneBtn.onclick = () => (mobileSceneModal.hidden = true);
@@ -1350,6 +1538,7 @@
   doneReviewBtn.onclick = () => { reviewModal.hidden = true; startPhoneCall(); };
 
   // Init
+  injectCustomOptionsIntoSelects();
   updateModeBadge();
   updateCallerHeader();
   renderDialogues();
