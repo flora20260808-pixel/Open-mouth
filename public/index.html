@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261207c" />
+  <link rel="stylesheet" href="/styles.css?v=20261207d" />
 </head>
 <body>
   <div class="app-shell">
@@ -115,7 +115,7 @@
               </div>
             </div>
 
-            <!-- Live Subtitle Card -->
+            <!-- Live Subtitle Card + Inline Quick Hints Right Below -->
             <div class="subtitle-stage">
               <div class="subtitle-card">
                 <div class="subtitle-speaker" id="subtitleSpeaker">准备就绪</div>
@@ -126,7 +126,17 @@
                 <div class="subtitle-actions" id="subtitleActions" hidden>
                   <button class="sub-action-btn" id="replayLastBtn">🔊 重听</button>
                   <button class="sub-action-btn" id="toggleZhBtn">译 中文</button>
+                  <button class="sub-action-btn" id="toggleInlineHintBtn">💡 隐藏提示</button>
                 </div>
+              </div>
+
+              <!-- Direct Inline Hint Box Right Under Buyer Speech -->
+              <div class="inline-hint-card" id="inlineHintCard" hidden>
+                <div class="inline-hint-head">
+                  <span>💡 你可以这样回</span>
+                  <span class="inline-hint-strategy" id="inlineHintStrategy"></span>
+                </div>
+                <div class="inline-hint-list" id="inlineHintList"></div>
               </div>
             </div>
 
@@ -405,7 +415,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261207c"></script>
-  <script src="/app.js?v=20261207c"></script>
+  <script src="/womic-data.js?v=20261207d"></script>
+  <script src="/app.js?v=20261207d"></script>
 </body>
 </html>

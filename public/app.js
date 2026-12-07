@@ -35,6 +35,10 @@
   const subtitleActions = $('subtitleActions');
   const replayLastBtn = $('replayLastBtn');
   const toggleZhBtn = $('toggleZhBtn');
+  const toggleInlineHintBtn = $('toggleInlineHintBtn');
+  const inlineHintCard = $('inlineHintCard');
+  const inlineHintStrategy = $('inlineHintStrategy');
+  const inlineHintList = $('inlineHintList');
 
   const muteBtn = $('muteBtn');
   const mobileCoachBtn = $('mobileCoachBtn');
@@ -118,6 +122,7 @@
   let latestBuyerZh = '';
   let latestHints = null;
   let hintsRevealedForTurn = false;
+  let inlineHintsVisible = true;
 
   // Audio & TTS Cache (0ms replay!)
   const ttsCache = new Map();
@@ -409,7 +414,7 @@
 
       const dataArray = new Uint8Array(analyser.fftSize);
       const SPEECH_THRESHOLD = 0.025;
-      const SILENCE_MS = 1100; // Faster handoff!
+      const SILENCE_MS = 950; // Snappy phone-call handoff
 
       const tick = () => {
         if (callState !== 'user-listening' || !mediaRecorder || mediaRecorder.state !== 'recording') {
@@ -513,8 +518,33 @@
     }
   }
 
+  function renderInlineHints(hints) {
+    if (!inlineHintCard) return;
+    const mode = hintModeSelect.value;
+    if (!hints || !inlineHintsVisible || mode === 'off') {
+      inlineHintCard.hidden = true;
+      return;
+    }
+    inlineHintCard.hidden = false;
+    inlineHintStrategy.textContent = hints.strategy ? `· ${hints.strategy}` : '';
+    inlineHintList.innerHTML = '';
+
+    const items = Array.isArray(hints.phrases) && hints.phrases.length
+      ? hints.phrases.slice(0, 2)
+      : (hints.sample_reply ? [{ en: hints.sample_reply, zh: '参考口语示范' }] : []);
+
+    items.forEach((p) => {
+      const div = document.createElement('div');
+      div.className = 'inline-hint-item';
+      div.innerHTML = `<div class="inline-hint-en">🔊 ${escapeHtml(p.en)}</div><div class="inline-hint-zh">${escapeHtml(p.zh || '')}</div>`;
+      div.onclick = () => speakNeural(p.en);
+      inlineHintList.appendChild(div);
+    });
+  }
+
   function renderHints(hints) {
     latestHints = hints;
+    renderInlineHints(hints);
     const mode = hintModeSelect.value;
     if (!hints) { hintContent.innerHTML = '<span class="muted">暂无提词</span>'; revealHintBtn.hidden = true; return; }
     if (mode === 'off') { hintContent.innerHTML = '<span class="muted">盲打模式已关闭提词。</span>'; revealHintBtn.hidden = true; return; }
@@ -980,6 +1010,13 @@
     subtitleZh.hidden = !subtitleZh.hidden;
     toggleZhBtn.textContent = subtitleZh.hidden ? '译 中文' : '隐藏';
   };
+  if (toggleInlineHintBtn) {
+    toggleInlineHintBtn.onclick = () => {
+      inlineHintsVisible = !inlineHintsVisible;
+      toggleInlineHintBtn.textContent = inlineHintsVisible ? '💡 隐藏提示' : '💡 显示提示';
+      renderInlineHints(latestHints);
+    };
+  }
   blindModeToggle.onchange = () => subtitleEn.classList.toggle('blurred', blindModeToggle.checked && Boolean(latestBuyerText));
   buyerSelect.onchange = updateCallerHeader;
   stageSelect.onchange = updateCallerHeader;
