@@ -154,6 +154,7 @@
   const FAV_KEY = 'womic_fav_phrases_v1';
   const CUSTOM_DIALOGUES_KEY = 'womic_custom_dialogues_v1';
   const CUSTOM_OPTIONS_KEY = 'womic_custom_options_v1';
+  const ACTIVE_SCENE_KEY = 'womic_active_scene_v1';
   const NOTEBOOK_KEY = 'womic_notebook_v1';
   let llmConfig = loadConfig();
   let favPhrases = loadFavs();
@@ -162,6 +163,7 @@
   let notebookItems = loadNotebook();
   let customScenarioText = '';
   let currentRfq = null;
+  let activeCallBrief = '';
   let dealScore = 50;
   let lastUserAudioUrl = null;
   let messages = [];
@@ -271,6 +273,45 @@
 
   function saveCustomOptions() {
     localStorage.setItem(CUSTOM_OPTIONS_KEY, JSON.stringify(customOptions));
+  }
+
+  function saveActiveScene() {
+    localStorage.setItem(ACTIVE_SCENE_KEY, JSON.stringify({
+      buyer: buyerSelect.value,
+      stage: stageSelect.value,
+      product: productSelect.value,
+      customScenario: customScenarioText,
+    }));
+  }
+
+  function restoreActiveScene() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ACTIVE_SCENE_KEY) || '{}');
+      if (saved.buyer && [...buyerSelect.options].some((o) => o.value === saved.buyer)) buyerSelect.value = saved.buyer;
+      if (saved.stage && [...stageSelect.options].some((o) => o.value === saved.stage)) stageSelect.value = saved.stage;
+      if (saved.product && [...productSelect.options].some((o) => o.value === saved.product)) productSelect.value = saved.product;
+      if (typeof saved.customScenario === 'string') customScenarioText = saved.customScenario;
+    } catch {}
+  }
+
+  function buildCallSettingsPayload() {
+    const bOpt = buyerSelect.options[buyerSelect.selectedIndex];
+    const sOpt = stageSelect.options[stageSelect.selectedIndex];
+    const pOpt = productSelect.options[productSelect.selectedIndex];
+    const isCustomSelection = Boolean(
+      bOpt?.dataset?.custom === '1' ||
+      sOpt?.dataset?.custom === '1' ||
+      pOpt?.dataset?.custom === '1' ||
+      customScenarioText.trim()
+    );
+    return {
+      buyer: buyerSelect.value,
+      stage: stageSelect.value,
+      product: productSelect.value,
+      customScenario: customScenarioText,
+      isCustomSelection,
+      lockedBrief: activeCallBrief,
+    };
   }
 
   function loadNotebook() {
@@ -942,7 +983,12 @@
       const res = await fetch('/api/coach-hints', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ buyerReply, lastUserText, llmConfig }),
+        body: JSON.stringify({
+          buyerReply,
+          lastUserText,
+          settings: buildCallSettingsPayload(),
+          llmConfig,
+        }),
       });
       if (!res.ok) return;
       const coach = await res.json();
@@ -965,6 +1011,9 @@
   }
 
   async function handleFastPayload(payload, lastUserText, userAudioUrl = null) {
+    if (payload.lockedBrief && !activeCallBrief) {
+      activeCallBrief = payload.lockedBrief;
+    }
     if (payload.rfq) {
       currentRfq = payload.rfq;
       renderRfqModal();
@@ -1031,12 +1080,7 @@
           messages,
           ttsVoice: getActiveVoice(),
           ttsRate: speechRateSelect.value || '-5%',
-          settings: {
-            buyer: buyerSelect.value,
-            stage: stageSelect.value,
-            product: productSelect.value,
-            customScenario: customScenarioText,
-          },
+          settings: buildCallSettingsPayload(),
           llmConfig,
         }),
       });
@@ -1066,12 +1110,7 @@
           messages,
           ttsVoice: getActiveVoice(),
           ttsRate: speechRateSelect.value || '-5%',
-          settings: {
-            buyer: buyerSelect.value,
-            stage: stageSelect.value,
-            product: productSelect.value,
-            customScenario: customScenarioText,
-          },
+          settings: buildCallSettingsPayload(),
           llmConfig,
         }),
       });
@@ -1101,6 +1140,7 @@
     messages = [{ role: 'user', content: '__START__' }];
     transcriptHistory = [];
     currentRfq = null;
+    activeCallBrief = '';
     lastUserAudioUrl = null;
     setDealScore(50, 0, '');
     updateCallerHeader();
@@ -1493,8 +1533,9 @@
     };
   }
   blindModeToggle.onchange = () => subtitleEn.classList.toggle('blurred', blindModeToggle.checked && Boolean(latestBuyerText));
-  buyerSelect.onchange = updateCallerHeader;
-  stageSelect.onchange = updateCallerHeader;
+  buyerSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
+  stageSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
+  productSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
 
   // Coach Drawer
   toggleCoachBtn.onclick = () => {
@@ -1541,9 +1582,18 @@
     mobileSceneModal.hidden = false;
   }
 
-  mBuyerSelect.onchange = syncDeleteButtons;
-  mStageSelect.onchange = syncDeleteButtons;
-  mProductSelect.onchange = syncDeleteButtons;
+  function syncModalToMain() {
+    buyerSelect.value = mBuyerSelect.value;
+    stageSelect.value = mStageSelect.value;
+    productSelect.value = mProductSelect.value;
+    if (mCustomScenarioInput) customScenarioText = mCustomScenarioInput.value.trim();
+    updateCallerHeader();
+    saveActiveScene();
+  }
+
+  mBuyerSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
+  mStageSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
+  mProductSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
 
   // Add / Delete Custom Buyer
   addCustomBuyerBtn.onclick = () => {
@@ -1569,6 +1619,7 @@
     newBuyerDescInput.value = '';
     addBuyerBox.hidden = true;
     refreshModalSelects(item.value, mStageSelect.value, mProductSelect.value);
+    syncModalToMain();
   };
   delCustomBuyerBtn.onclick = () => {
     const opt = mBuyerSelect.options[mBuyerSelect.selectedIndex];
@@ -1577,6 +1628,7 @@
     customOptions.buyers = customOptions.buyers.filter((x) => x.id !== cid);
     saveCustomOptions();
     refreshModalSelects(null, mStageSelect.value, mProductSelect.value);
+    syncModalToMain();
   };
 
   // Add / Delete Custom Stage
@@ -1594,6 +1646,7 @@
     newStageInput.value = '';
     addStageBox.hidden = true;
     refreshModalSelects(mBuyerSelect.value, item.value, mProductSelect.value);
+    syncModalToMain();
   };
   delCustomStageBtn.onclick = () => {
     const opt = mStageSelect.options[mStageSelect.selectedIndex];
@@ -1602,6 +1655,7 @@
     customOptions.stages = customOptions.stages.filter((x) => x.id !== cid);
     saveCustomOptions();
     refreshModalSelects(mBuyerSelect.value, null, mProductSelect.value);
+    syncModalToMain();
   };
 
   // Add / Delete Custom Product
@@ -1619,6 +1673,7 @@
     newProductInput.value = '';
     addProductBox.hidden = true;
     refreshModalSelects(mBuyerSelect.value, mStageSelect.value, item.value);
+    syncModalToMain();
   };
   delCustomProductBtn.onclick = () => {
     const opt = mProductSelect.options[mProductSelect.selectedIndex];
@@ -1627,21 +1682,18 @@
     customOptions.products = customOptions.products.filter((x) => x.id !== cid);
     saveCustomOptions();
     refreshModalSelects(mBuyerSelect.value, mStageSelect.value, null);
+    syncModalToMain();
   };
 
   mobileSceneBtn.onclick = openSceneModal;
   if (desktopCustomSceneBtn) desktopCustomSceneBtn.onclick = openSceneModal;
-  closeMobileSceneBtn.onclick = () => (mobileSceneModal.hidden = true);
+  closeMobileSceneBtn.onclick = () => { syncModalToMain(); mobileSceneModal.hidden = true; };
   applyMobileSceneBtn.onclick = () => {
-    buyerSelect.value = mBuyerSelect.value;
-    stageSelect.value = mStageSelect.value;
-    productSelect.value = mProductSelect.value;
+    syncModalToMain();
     speechRateSelect.value = mRateSelect.value;
     handsFreeToggle.checked = mHandsFreeToggle.checked;
     blindModeToggle.checked = mBlindModeToggle.checked;
-    customScenarioText = (mCustomScenarioInput?.value || '').trim();
     blindModeToggle.onchange();
-    updateCallerHeader();
     mobileSceneModal.hidden = true;
   };
 
@@ -1787,6 +1839,7 @@
 
   // Init
   injectCustomOptionsIntoSelects();
+  restoreActiveScene();
   updateModeBadge();
   updateCallerHeader();
   renderDialogues();
