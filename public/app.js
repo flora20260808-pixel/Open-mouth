@@ -530,9 +530,26 @@
 
       await playAudioSrc(url, { isCallTurn, onEnded });
     } catch (err) {
-      console.warn('TTS error:', err);
+      console.warn('Server TTS failed, using device speech fallback:', err);
+      // Graceful fallback to phone's built-in English voice so the call NEVER halts!
+      if (window.speechSynthesis) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'en-US';
+          utter.rate = 0.95;
+          if (isCallTurn) setVisualState('buyer-speaking', '🔊 对方正在讲话…');
+          utter.onend = () => { if (onEnded) setTimeout(onEnded, isCallTurn ? 350 : 0); };
+          utter.onerror = () => {
+            if (isCallTurn) setVisualState('idle', '请直接点击下方按钮回复');
+            else if (onEnded) onEnded();
+          };
+          window.speechSynthesis.speak(utter);
+          return;
+        } catch {}
+      }
       if (isCallTurn) {
-        setVisualState('idle', '⚠️ 语音合成失败，请点「🔊 重听」或直接回复');
+        setVisualState('idle', '⚠️ 语音暂时波动，可直接看字幕并点击回复');
       } else if (onEnded) {
         onEnded();
       }
