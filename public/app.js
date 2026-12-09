@@ -17,6 +17,7 @@
   const handsFreeToggle = $('handsFreeToggle');
   const blindModeToggle = $('blindModeToggle');
   const speechRateSelect = $('speechRateSelect');
+  const levelSelect = $('levelSelect');
   const desktopRfqBtn = $('desktopRfqBtn');
   const desktopCustomSceneBtn = $('desktopCustomSceneBtn');
   const historyBtn = $('historyBtn');
@@ -76,6 +77,8 @@
   const mHandsFreeToggle = $('mHandsFreeToggle');
   const mBlindModeToggle = $('mBlindModeToggle');
   const mCustomScenarioInput = $('mCustomScenarioInput');
+  const mLevelSelect = $('mLevelSelect');
+  const LEVEL_RATE = { beginner: '-15%', intermediate: '-5%', advanced: '+5%', veteran: '+15%' };
   const addCustomBuyerBtn = $('addCustomBuyerBtn');
   const delCustomBuyerBtn = $('delCustomBuyerBtn');
   const addBuyerBox = $('addBuyerBox');
@@ -281,6 +284,8 @@
       stage: stageSelect.value,
       product: productSelect.value,
       customScenario: customScenarioText,
+      level: levelSelect ? levelSelect.value : 'intermediate',
+      rate: speechRateSelect.value,
     }));
   }
 
@@ -291,6 +296,8 @@
       if (saved.stage && [...stageSelect.options].some((o) => o.value === saved.stage)) stageSelect.value = saved.stage;
       if (saved.product && [...productSelect.options].some((o) => o.value === saved.product)) productSelect.value = saved.product;
       if (typeof saved.customScenario === 'string') customScenarioText = saved.customScenario;
+      if (levelSelect && saved.level && LEVEL_RATE[saved.level]) levelSelect.value = saved.level;
+      if (saved.rate && [...speechRateSelect.options].some((o) => o.value === saved.rate)) speechRateSelect.value = saved.rate;
     } catch {}
   }
 
@@ -311,6 +318,7 @@
       customScenario: customScenarioText,
       isCustomSelection,
       lockedBrief: activeCallBrief,
+      level: levelSelect ? levelSelect.value : 'intermediate',
     };
   }
 
@@ -585,7 +593,7 @@
     callerName.textContent = name;
     callerSubtitle.textContent = customScenarioText
       ? `✏️ 自定义：${customScenarioText.slice(0, 28)}${customScenarioText.length > 28 ? '…' : ''}`
-      : `${role} · ${stageText}`;
+      : `${role} · ${stageText}${levelSelect ? ' · ' + (levelSelect.options[levelSelect.selectedIndex]?.dataset?.short || '') : ''}`;
     if (mobileSceneLabel) {
       const shortBuyer = buyerSelect.options[buyerSelect.selectedIndex].text.split('·')[0].trim();
       mobileSceneLabel.textContent = customScenarioText ? `${shortBuyer} · ✏️自定义` : `${shortBuyer} · ${stageText}`;
@@ -1553,6 +1561,14 @@
   buyerSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
   stageSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
   productSelect.onchange = () => { updateCallerHeader(); saveActiveScene(); };
+  if (levelSelect) {
+    levelSelect.onchange = () => {
+      if (LEVEL_RATE[levelSelect.value]) speechRateSelect.value = LEVEL_RATE[levelSelect.value];
+      updateCallerHeader();
+      saveActiveScene();
+    };
+  }
+  speechRateSelect.addEventListener('change', saveActiveScene);
 
   // Coach Drawer
   toggleCoachBtn.onclick = () => {
@@ -1590,6 +1606,7 @@
   function openSceneModal() {
     refreshModalSelects(buyerSelect.value, stageSelect.value, productSelect.value);
     cloneOptions(speechRateSelect, mRateSelect);
+    if (levelSelect && mLevelSelect) cloneOptions(levelSelect, mLevelSelect);
     mHandsFreeToggle.checked = handsFreeToggle.checked;
     mBlindModeToggle.checked = blindModeToggle.checked;
     if (mCustomScenarioInput) mCustomScenarioInput.value = customScenarioText;
@@ -1603,6 +1620,7 @@
     buyerSelect.value = mBuyerSelect.value;
     stageSelect.value = mStageSelect.value;
     productSelect.value = mProductSelect.value;
+    if (levelSelect && mLevelSelect && mLevelSelect.value) levelSelect.value = mLevelSelect.value;
     if (mCustomScenarioInput) customScenarioText = mCustomScenarioInput.value.trim();
     updateCallerHeader();
     saveActiveScene();
@@ -1611,6 +1629,13 @@
   mBuyerSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
   mStageSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
   mProductSelect.onchange = () => { syncDeleteButtons(); syncModalToMain(); };
+  if (mLevelSelect) {
+    mLevelSelect.onchange = () => {
+      if (LEVEL_RATE[mLevelSelect.value]) mRateSelect.value = LEVEL_RATE[mLevelSelect.value];
+      speechRateSelect.value = mRateSelect.value;
+      syncModalToMain();
+    };
+  }
 
   // Add / Delete Custom Buyer
   addCustomBuyerBtn.onclick = () => {

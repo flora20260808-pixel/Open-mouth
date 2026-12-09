@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Womic Steel · 外贸口语实战</title>
-  <link rel="stylesheet" href="/styles.css?v=20261208b" />
+  <link rel="stylesheet" href="/styles.css?v=20261209a" />
 </head>
 <body>
   <div class="app-shell">
@@ -81,6 +81,13 @@
             <option value="LSAW & SSAW Large Diameter Pipes (3PE Coated)">LSAW / 螺旋大口径管</option>
             <option value="Heavy Structural, Pressure Vessel (A516 Gr.70) & Shipbuilding Plates (AH36)">结构 / 容器 / 船用钢板</option>
             <option value="Stainless Steel Pipes, Pipe Fittings & Flanges EPC Package">不锈钢管 + 管件法兰</option>
+          </select>
+
+          <select id="levelSelect" title="语言难度">
+            <option value="beginner" data-short="初级">🌱 初级</option>
+            <option value="intermediate" data-short="中级" selected>📘 中级</option>
+            <option value="advanced" data-short="高级">🚀 高级</option>
+            <option value="veteran" data-short="老鸟">🦅 老鸟级</option>
           </select>
 
           <label class="pill-toggle"><input type="checkbox" id="handsFreeToggle" checked /><span>🔄 免按键对聊</span></label>
@@ -361,6 +368,11 @@
         </div>
 
         <div class="form-group">
+          <label>🎚️ 语言难度（切换后语速自动匹配）</label>
+          <select id="mLevelSelect"></select>
+        </div>
+
+        <div class="form-group">
           <label>客户语速</label>
           <select id="mRateSelect"></select>
         </div>
@@ -527,7 +539,7 @@
     </div>
   </div>
 
-  <script src="/womic-data.js?v=20261208b"></script>
-  <script src="/app.js?v=20261208b"></script>
+  <script src="/womic-data.js?v=20261209a"></script>
+  <script src="/app.js?v=20261209a"></script>
 </body>
 </html>
